@@ -4,6 +4,10 @@
   "description": "OpenAPI to TypeScript generator that tells you what a spec change breaks and when the live API drifts from the spec.",
   "type": "module",
   "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/drfarr/kiln.git"
+  },
   "bin": {
     "kiln": "./dist/cli.js"
   },

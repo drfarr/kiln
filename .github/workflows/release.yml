@@ -1,0 +1,87 @@
+name: Release
+
+# Runs on every push to main. When the version in package.json has no v* tag
+# yet, it checks the code, publishes the package to npm, then tags the commit
+# and publishes a GitHub release with generated notes and the tarball attached.
+# So a release is cut by merging a version bump; any other push is a no-op.
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+jobs:
+  release:
+    runs-on: [self-hosted, macOS, ARM64, kiln]
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          registry-url: https://registry.npmjs.org
+      - name: Decide whether this version is unreleased
+        id: version
+        run: |
+          name="$(node -p "require('./package.json').name")"
+          version="$(node -p "require('./package.json').version")"
+          tag="v$version"
+          echo "name=$name" >> "$GITHUB_OUTPUT"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+          case "$version" in
+            *-*) echo "dist_tag=next" >> "$GITHUB_OUTPUT"; echo "prerelease=true" >> "$GITHUB_OUTPUT" ;;
+            *) echo "dist_tag=latest" >> "$GITHUB_OUTPUT"; echo "prerelease=false" >> "$GITHUB_OUTPUT" ;;
+          esac
+          if [ -n "$(git ls-remote --tags origin "refs/tags/$tag")" ]; then
+            echo "$tag is already released; nothing to do."
+            echo "release=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "Releasing $tag."
+            echo "release=true" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Check and build
+        if: steps.version.outputs.release == 'true'
+        run: |
+          npm ci
+          npm run typecheck
+          npm test
+          npm run build
+          npm pack
+      # npm goes first: if it fails there is no tag yet, so a re-run retries.
+      # If a later step fails instead, the re-run sees the version on npm and
+      # skips straight to the GitHub release.
+      - name: Publish to npm
+        if: steps.version.outputs.release == 'true'
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+          NAME: ${{ steps.version.outputs.name }}
+          VERSION: ${{ steps.version.outputs.version }}
+          DIST_TAG: ${{ steps.version.outputs.dist_tag }}
+        run: |
+          if [ -z "$NODE_AUTH_TOKEN" ]; then
+            echo "::error::The NPM_TOKEN repository secret is not set"
+            exit 1
+          fi
+          if [ "$(npm view "$NAME@$VERSION" version 2>/dev/null)" = "$VERSION" ]; then
+            echo "$NAME@$VERSION is already on npm; skipping."
+          else
+            npm publish "$NAME-$VERSION.tgz" --access public --tag "$DIST_TAG"
+          fi
+      - name: Tag and publish the GitHub release
+        if: steps.version.outputs.release == 'true'
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ steps.version.outputs.tag }}
+          target_commitish: ${{ github.sha }}
+          files: ${{ steps.version.outputs.name }}-${{ steps.version.outputs.version }}.tgz
+          generate_release_notes: true
+          fail_on_unmatched_files: true
+          prerelease: ${{ steps.version.outputs.prerelease }}
