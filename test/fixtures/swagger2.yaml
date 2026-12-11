@@ -1,0 +1,91 @@
+swagger: '2.0'
+info: { title: Legacy, version: '1' }
+host: api.example.com
+basePath: /v2
+schemes: [https]
+consumes: [application/json]
+produces: [application/json]
+parameters:
+  Limit:
+    name: limit
+    in: query
+    type: integer
+    format: int32
+responses:
+  Problem:
+    description: Something went wrong
+    schema: { $ref: '#/definitions/Problem' }
+paths:
+  /pets:
+    get:
+      operationId: listPets
+      parameters:
+        - $ref: '#/parameters/Limit'
+        - { name: tags, in: query, type: array, items: { type: string } }
+        - { name: ids, in: query, type: array, items: { type: integer }, collectionFormat: multi }
+        - { name: sort, in: query, type: array, items: { type: string }, collectionFormat: pipes }
+        - { name: status, in: query, type: string, enum: [available, sold] }
+      responses:
+        '200':
+          description: OK
+          schema: { type: array, items: { $ref: '#/definitions/Pet' } }
+        default: { $ref: '#/responses/Problem' }
+    post:
+      operationId: createPet
+      parameters:
+        - { name: body, in: body, required: true, schema: { $ref: '#/definitions/Pet' } }
+      responses:
+        '201': { description: Created, schema: { $ref: '#/definitions/Pet' } }
+  /pets/{petId}:
+    parameters:
+      - { name: petId, in: path, required: true, type: integer }
+    get:
+      operationId: getPet
+      responses:
+        '200': { description: OK, schema: { $ref: '#/definitions/Pet' } }
+        '404': { $ref: '#/responses/Problem' }
+    post:
+      operationId: updatePetWithForm
+      consumes: [application/x-www-form-urlencoded]
+      parameters:
+        - { name: name, in: formData, type: string, required: true }
+        - { name: status, in: formData, type: string }
+      responses:
+        '204': { description: Updated }
+  /pets/{petId}/photo:
+    post:
+      operationId: uploadPhoto
+      consumes: [multipart/form-data]
+      parameters:
+        - { name: petId, in: path, required: true, type: integer }
+        - { name: caption, in: formData, type: string }
+        - { name: file, in: formData, type: file, required: true }
+      responses:
+        '200': { description: OK, schema: { $ref: '#/definitions/Pet' } }
+    get:
+      operationId: downloadPhoto
+      produces: [image/png]
+      parameters:
+        - { name: petId, in: path, required: true, type: integer }
+      responses:
+        '200': { description: The photo, schema: { type: file } }
+definitions:
+  Pet:
+    type: object
+    required: [name]
+    properties:
+      id: { type: integer, readOnly: true }
+      name: { type: string }
+      type: { type: string, enum: [cat, dog] }
+      nickname: { type: string, x-nullable: true }
+      owner: { $ref: '#/definitions/Owner' }
+  Owner:
+    type: object
+    properties:
+      name: { type: string }
+      pets: { type: array, items: { $ref: '#/definitions/Pet' } }
+  Problem:
+    type: object
+    required: [title]
+    properties:
+      title: { type: string }

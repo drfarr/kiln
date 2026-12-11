@@ -1,4 +1,5 @@
 export { bundle } from './bundle.ts';
+export { convertSwagger2 } from './swagger2.ts';
 export { defineConfig, loadConfig, type Config } from './config.ts';
 export { diffModels, type Change, type Level } from './diff.ts';
 export { generate, loadSpec, type GenerateOptions, type GenerateResult } from './generate.ts';

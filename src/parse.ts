@@ -1,3 +1,4 @@
+import { convertSwagger2 } from './swagger2.ts';
 import type {
   ApiModel,
   ApiResponse,
@@ -37,10 +38,10 @@ export interface ParseOptions {
 
 export function parseSpec(doc: unknown, options: ParseOptions = {}): ApiModel {
   if (!doc || typeof doc !== 'object') throw new Error('The spec is not an object.');
-  const root = doc as Raw;
-  if (root.swagger) throw new Error('Swagger 2.0 is not supported. Convert the spec to OpenAPI 3 first.');
+  // Swagger 2.0 is converted to OpenAPI 3 first, so everything below has one format to deal with.
+  const root = (doc as Raw).swagger ? convertSwagger2(doc) : (doc as Raw);
   if (typeof root.openapi !== 'string' || !root.openapi.startsWith('3.')) {
-    throw new Error('Not an OpenAPI 3 document: the "openapi" field is missing or is not 3.x.');
+    throw new Error('Not an OpenAPI document: expected "openapi: 3.x" or "swagger: 2.0".');
   }
 
   const warnings: string[] = [];

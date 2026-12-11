@@ -66,7 +66,8 @@ export async function bundle(
   if (!root || typeof root !== 'object') return root;
   const documents = new Map<string, Raw>([[location, root]]);
   const slots = new Map<string, string>();
-  const usedNames = new Set<string>(Object.keys(root.components?.schemas ?? {}));
+  // `definitions` is where Swagger 2.0 keeps its schemas.
+  const usedNames = new Set<string>([...Object.keys(root.components?.schemas ?? {}), ...Object.keys(root.definitions ?? {})]);
   let counter = 0;
 
   const load = async (uri: string): Promise<Raw> => {
