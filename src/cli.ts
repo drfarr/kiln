@@ -4,7 +4,7 @@ import { parseArgs } from 'node:util';
 import { loadConfig, type Config } from './config.ts';
 import { diffModels, type Change } from './diff.ts';
 import { generate, loadSpec } from './generate.ts';
-import { findCallSites, type CallSite } from './impact.ts';
+import { findCallSites, findUsages, type CallSite } from './impact.ts';
 import { parseSpec } from './parse.ts';
 import type { Plugin } from './plugin.ts';
 import { client } from './plugins/client.ts';
@@ -31,6 +31,7 @@ generate
   --plugins    Comma-separated generators. Default: types,client,drift.
                Also available: query (TanStack Query), zod, mocks.
   --src <dir>  Where to look for call sites. Default: the current directory.
+               With TypeScript installed, usages are found by symbol, not by text.
 
 diff
   Compares two specs and exits 1 if the change is breaking for client code.
@@ -38,10 +39,12 @@ diff
 
 Without --input and --output, kiln reads kiln.config.ts (or .mjs, .js).`;
 
-async function callSites(changes: Change[], src: string | false | undefined, cwd: string, ignore: string[]) {
+/** With `output` (the generated directory) the search follows symbols; without it, it is a text search. */
+async function callSites(changes: Change[], src: string | false | undefined, cwd: string, output?: string) {
   const broken = brokenOperations(changes);
   if (src === false || !broken.length) return undefined;
-  return findCallSites(resolve(cwd, src ?? '.'), broken, ignore);
+  const root = resolve(cwd, src ?? '.');
+  return output ? (await findUsages(root, broken, output)).sites : findCallSites(root, broken);
 }
 
 async function main(argv: string[]): Promise<number> {
@@ -97,7 +100,7 @@ async function main(argv: string[]): Promise<number> {
     console.log(`${operations.length} operations, ${schemas.length} schemas → ${config.output}`);
     console.log(touched ? `Wrote ${result.written.length} files, removed ${result.removed.length}.` : 'Nothing changed.');
     if (result.changes.length) {
-      const sites = await callSites(result.changes, values.src ?? config.src, cwd, [result.output]);
+      const sites = await callSites(result.changes, values.src ?? config.src, cwd, result.output);
       console.log(`\nAPI changes since the last generation: ${formatChanges(result.changes, sites, cwd)}`);
     }
     return 0;
@@ -108,7 +111,7 @@ async function main(argv: string[]): Promise<number> {
     if (!oldSpec || !newSpec) throw new Error('Usage: kiln diff <old-spec> <new-spec>');
     const changes = diffModels(parseSpec(await loadSpec(oldSpec, cwd)), parseSpec(await loadSpec(newSpec, cwd)));
     let sites: Map<string, CallSite[]> | undefined;
-    if (values.src) sites = await callSites(changes, values.src, cwd, []);
+    if (values.src) sites = await callSites(changes, values.src, cwd);
     if (values.json) {
       console.log(JSON.stringify({ changes, callSites: sites ? Object.fromEntries(sites) : undefined }, null, 2));
     } else {

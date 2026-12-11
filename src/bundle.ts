@@ -66,7 +66,8 @@ export async function bundle(
   if (!root || typeof root !== 'object') return root;
   const documents = new Map<string, Raw>([[location, root]]);
   const slots = new Map<string, string>();
-  const usedNames = new Set<string>(Object.keys(root.components?.schemas ?? {}));
+  // `definitions` is where Swagger 2.0 keeps its schemas.
+  const usedNames = new Set<string>([...Object.keys(root.components?.schemas ?? {}), ...Object.keys(root.definitions ?? {})]);
   let counter = 0;
 
   const load = async (uri: string): Promise<Raw> => {
@@ -93,37 +94,17 @@ export async function bundle(
     if (!node || typeof node !== 'object') return;
 
     if (typeof node.$ref === 'string' && !isNameMap) {
-      const hash = node.$ref.indexOf('#');
-      const file = hash === -1 ? node.$ref : node.$ref.slice(0, hash);
-      const fragment = hash === -1 ? '' : node.$ref.slice(hash + 1);
-      if (!file && base === location) return; // already internal to the root
-      const uri = file ? join(base, file) : base;
-      if (uri === location) {
-        node.$ref = `#${fragment}`;
-        return;
-      }
-      const key = `${uri}#${fragment}`;
-      let slot = slots.get(key);
-      if (!slot) {
-        const target = structuredClone(pointer(await load(uri), fragment, node.$ref));
-        if (inSchema) {
-          const name = schemaName(fragment, uri);
-          root.components ??= {};
-          root.components.schemas ??= {};
-          root.components.schemas[name] = target;
-          slot = `#/components/schemas/${encodeURIComponent(name.replace(/~/g, '~0').replace(/\//g, '~1'))}`;
-        } else {
-          root['x-kiln-external'] ??= {};
-          const id = `e${counter++}`;
-          root['x-kiln-external'][id] = target;
-          slot = `#/x-kiln-external/${id}`;
-        }
-        // Registered before descending, so files that reference each other terminate.
-        slots.set(key, slot);
-        await visit(target, uri, inSchema, false);
-      }
-      node.$ref = slot;
+      node.$ref = await relocate(node.$ref, base, inSchema);
       return;
+    }
+
+    // A discriminator mapping points at schemas with plain strings, not $ref objects.
+    if (!isNameMap && node.discriminator && typeof node.discriminator.mapping === 'object' && node.discriminator.mapping) {
+      const mapping = node.discriminator.mapping;
+      for (const [tag, target] of Object.entries(mapping)) {
+        // A bare word is a schema name, which the parser resolves. Anything else is a reference.
+        if (typeof target === 'string' && /[#/]|\.(json|ya?ml)$/i.test(target)) mapping[tag] = await relocate(target, base, true);
+      }
     }
 
     for (const [key, value] of Object.entries(node)) {
@@ -133,6 +114,37 @@ export async function bundle(
         await visit(value, base, inSchema || SCHEMA_KEYS.has(key), NAME_MAPS.has(key));
       }
     }
+  };
+
+  /** Brings the target of a reference into the root document if it lives elsewhere, and returns the reference to use. */
+  const relocate = async (ref: string, base: string, inSchema: boolean): Promise<string> => {
+    const hash = ref.indexOf('#');
+    const file = hash === -1 ? ref : ref.slice(0, hash);
+    const fragment = hash === -1 ? '' : ref.slice(hash + 1);
+    if (!file && base === location) return ref; // already internal to the root
+    const uri = file ? join(base, file) : base;
+    if (uri === location) return `#${fragment}`;
+    const key = `${uri}#${fragment}`;
+    let slot = slots.get(key);
+    if (!slot) {
+      const target = structuredClone(pointer(await load(uri), fragment, ref));
+      if (inSchema) {
+        const name = schemaName(fragment, uri);
+        root.components ??= {};
+        root.components.schemas ??= {};
+        root.components.schemas[name] = target;
+        slot = `#/components/schemas/${encodeURIComponent(name.replace(/~/g, '~0').replace(/\//g, '~1'))}`;
+      } else {
+        root['x-kiln-external'] ??= {};
+        const id = `e${counter++}`;
+        root['x-kiln-external'][id] = target;
+        slot = `#/x-kiln-external/${id}`;
+      }
+      // Registered before descending, so files that reference each other terminate.
+      slots.set(key, slot);
+      await visit(target, uri, inSchema, false);
+    }
+    return slot;
   };
 
   await visit(root, location, false, false);

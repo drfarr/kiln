@@ -34,5 +34,13 @@
     "@types/node": "^22.10.0",
     "typescript": "^5.8.0",
     "zod": "^4.6.7"
+  },
+  "peerDependencies": {
+    "typescript": ">=5.0"
+  },
+  "peerDependenciesMeta": {
+    "typescript": {
+      "optional": true
+    }
   }
 }

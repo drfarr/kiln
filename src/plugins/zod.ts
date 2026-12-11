@@ -1,7 +1,7 @@
 import type { ApiModel, SchemaNode } from '../ir.ts';
 import { propKey } from '../naming.ts';
 import type { Plugin } from '../plugin.ts';
-import { walkSchema } from '../variants.ts';
+import { walkSchema, writableNames } from '../variants.ts';
 
 const literal = (value: unknown) => JSON.stringify(value);
 
@@ -32,6 +32,8 @@ function dependencyOrder(model: ApiModel): string[] {
 interface Scope {
   ready: Set<string>;
   lazy: Set<string>;
+  /** Set while printing request forms: maps a schema to the name of its request form. */
+  write?: Map<string, string>;
 }
 
 function zodOf(node: SchemaNode, scope: Scope, indent: string): string {
@@ -58,14 +60,17 @@ function core(node: SchemaNode, scope: Scope, indent: string): string {
       if (node.values.every((value) => typeof value === 'string')) return `z.enum([${node.values.map(literal).join(', ')}])`;
       return `z.union([${node.values.map((value) => `z.literal(${literal(value)})`).join(', ')}])`;
     case 'ref':
-      if (scope.ready.has(node.name)) return node.name;
-      scope.lazy.add(node.name);
-      return `z.lazy(() => ${node.name})`;
+    {
+      const name = scope.write?.get(node.name) ?? node.name;
+      if (scope.ready.has(name)) return name;
+      scope.lazy.add(name);
+      return `z.lazy(() => ${name})`;
+    }
     case 'array':
       return `z.array(${zodOf(node.items, scope, indent)})`;
     case 'object': {
-      // Responses are what gets validated, so write-only properties are left out, as in the types.
-      const visible = node.properties.filter((prop) => !prop.writeOnly);
+      // As in the types: a response has no write-only properties, a request has no read-only ones.
+      const visible = node.properties.filter((prop) => (scope.write ? !prop.readOnly : !prop.writeOnly));
       if (!visible.length) {
         return `z.record(z.string(), ${node.additional ? zodOf(node.additional, scope, indent) : 'z.never()'})`;
       }
@@ -116,6 +121,15 @@ export function zod(options: ZodOptions = {}): Plugin {
       for (const name of dependencyOrder(model)) {
         built.push([name, zodOf(schemas.get(name)!, scope, '')]);
         scope.ready.add(name);
+      }
+      // Request forms come after every response form, so they can use any of them directly.
+      const writable = writableNames(model);
+      const order = built.map(([name]) => name);
+      for (const name of order) {
+        const requestName = writable.get(name);
+        if (!requestName) continue;
+        built.push([requestName, zodOf(schemas.get(name)!, { ...scope, write: writable }, '')]);
+        scope.ready.add(requestName);
       }
       const blocks = built.map(([name, source]) => {
         const annotation = options.strict || scope.lazy.has(name) ? `: z.ZodType<$types.${name}>` : '';

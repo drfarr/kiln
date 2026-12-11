@@ -130,15 +130,18 @@ test('transform hooks rename and filter without a plugin', () => {
 });
 
 test('unsupported input fails with a clear message', () => {
-  assert.throws(() => parseSpec({ swagger: '2.0' }), /Swagger 2\.0 is not supported/);
-  assert.throws(() => parseSpec({ info: {} }), /Not an OpenAPI 3 document/);
+  assert.throws(() => parseSpec({ info: {} }), /Not an OpenAPI document/);
   assert.throws(() => minimal({ A: { $ref: './other.yaml#/A' } }), /External \$ref found/);
   assert.throws(() => minimal({ A: { $ref: '#/components/schemas/Missing/x' } }), /Unresolved \$ref/);
 });
 
 test('multi-file specs: other files are pulled in and their schemas become named types', async () => {
   const model = parseSpec(await loadSpec('test/fixtures/multi/openapi.yaml'));
-  assert.deepEqual(model.schemas.map((schema) => schema.name), ['Local', 'Owner', 'Pet', 'Problem']);
+  assert.deepEqual(model.schemas.map((schema) => schema.name), [
+    'Circle', 'Local', 'Owner', 'Pet', 'Problem', 'Shape', 'ShapeByMappingOnly', 'Square', 'Triangle',
+  ]);
+  assert.equal(typeOf(model, 'Shape'), '(Circle & { kind: "circle" }) | (Square & { kind: "square" })');
+  assert.equal(typeOf(model, 'Triangle'), '{\n  base: number;\n}', 'a file named only in a discriminator mapping is pulled in');
   assert.equal(typeOf(model, 'Pet'), '{\n  name: string;\n  owner?: Owner;\n  friends?: Array<Pet>;\n}');
   assert.equal(typeOf(model, 'Owner'), '{\n  name?: string;\n  pets?: Array<Pet>;\n}');
   assert.equal(typeOf(model, 'Local'), '{\n  problem?: Problem;\n  example?: Owner;\n}', 'a property called "example" is still a schema');
@@ -160,4 +163,41 @@ test('a remote spec cannot make kiln read local files', async () => {
   const read: string[] = [];
   await bundle(relative, 'https://example.com/a/b/openapi.json', async (location) => (read.push(location), { type: 'string' }));
   assert.deepEqual(read, ['https://example.com/secrets.yaml'], 'relative refs stay on the remote host');
+});
+
+test('Swagger 2.0 specs are converted and parsed like OpenAPI 3', async () => {
+  const model = parseSpec(await loadSpec('test/fixtures/swagger2.yaml'));
+  assert.deepEqual(model.warnings, []);
+  assert.deepEqual(model.schemas.map((schema) => schema.name), ['Owner', 'Pet', 'Problem']);
+  assert.equal(
+    typeOf(model, 'Pet'),
+    '{\n  id?: number;\n  name: string;\n  type?: "cat" | "dog";\n  nickname?: string | null;\n  owner?: Owner;\n}',
+  );
+
+  const op = (id: string) => model.operations.find((operation) => operation.id === id)!;
+  const responses = (id: string) => op(id).responses.map((r) => [r.status, r.kind, r.schema && printType(r.schema)]);
+
+  assert.deepEqual(
+    op('listPets').params.map((param) => [param.name, param.style, printType(param.schema)]),
+    [
+      ['ids', undefined, 'Array<number>'],
+      ['limit', undefined, 'number'],
+      ['sort', 'pipe', 'Array<string>'],
+      ['status', undefined, '"available" | "sold"'],
+      ['tags', 'csv', 'Array<string>'],
+    ],
+  );
+  assert.deepEqual(responses('listPets'), [['200', 'json', 'Array<Pet>'], ['default', 'json', 'Problem']]);
+
+  assert.deepEqual([op('createPet').body?.kind, op('createPet').body?.required, printType(op('createPet').body!.schema)], ['json', true, 'Pet']);
+  assert.deepEqual(op('getPet').params.map((param) => `${param.in}:${param.name}:${param.required}`), ['path:petId:true']);
+  assert.deepEqual(responses('getPet'), [['200', 'json', 'Pet'], ['404', 'json', 'Problem']]);
+
+  const form = op('updatePetWithForm');
+  assert.deepEqual([form.body?.kind, printType(form.body!.schema)], ['form', '{\n  name: string;\n  status?: string;\n}']);
+  assert.deepEqual(form.params.map((param) => param.name), ['petId'], 'path-level parameters still apply');
+
+  const upload = op('uploadPhoto');
+  assert.deepEqual([upload.body?.kind, printType(upload.body!.schema)], ['multipart', '{\n  caption?: string;\n  file: Blob;\n}']);
+  assert.deepEqual(responses('downloadPhoto'), [['200', 'binary', undefined]]);
 });

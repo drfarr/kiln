@@ -1,0 +1,4 @@
+type: object
+required: [radius]
+properties:
+  radius: { type: number }

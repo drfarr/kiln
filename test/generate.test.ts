@@ -21,13 +21,14 @@ const config: Config = {
 /** Compiled against the real Zod types. Each schema is annotated with its generated type, so this file compiling is the proof they agree. */
 const USAGE_ZOD = `import type { Schemas } from './index.ts';
 import { mockData, mockFetch } from './mocks.ts';
-import { Pet, Status, TreeNode } from './zod.ts';
+import { AccountWritable, Pet, Status, TreeNode } from './zod.ts';
 
 export function demo(input: unknown): void {
   const pet: Schemas.Pet = Pet.parse(input);
   const status: 'available' | 'sold' = Status.parse(input);
   const tree: Schemas.TreeNode = TreeNode.parse(input);
-  void [pet, status, tree];
+  const account: Schemas.AccountWritable = AccountWritable.parse(input);
+  void [pet, status, tree, account];
 
   mockFetch({ getPet: ({ params }) => ({ status: 404, body: { title: params.petId } }) });
   mockData('listPets');
@@ -421,6 +422,11 @@ test('zod schemas accept real responses and reject wrong ones', async () => {
   assert.deepEqual(schemas.TreeNode.parse(tree), tree);
   assert.equal(schemas.TreeNode.safeParse({ value: 'a', children: [{ value: 1 }] }).success, false);
   assert.equal(schemas.Account.safeParse({ id: '1', email: 'a@b.test' }).success, true, 'write-only password is not expected back');
+  // Request forms: read-only properties are not part of them, write-only ones are, through references too.
+  assert.equal(schemas.AccountWritable.safeParse({ email: 'a@b.test', password: 'secret' }).success, true);
+  assert.equal(schemas.AccountWritable.safeParse({ email: 'a@b.test' }).success, false, 'password is required in a request');
+  assert.equal(schemas.TeamWritable.safeParse({ name: 'A', members: [{ email: 'a@b.test', password: 'secret' }] }).success, true);
+  assert.equal(schemas.TeamWritable.safeParse({ name: 'A', members: [{ email: 'a@b.test' }] }).success, false);
 });
 
 test('the mock fetch answers every operation with data that matches the spec', async () => {

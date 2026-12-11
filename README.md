@@ -7,7 +7,7 @@ OpenAPI to TypeScript. Like Kubb, Orval or Hey API, plus two things they leave t
 
 ## Status
 
-v0.1. Besides its own 34 tests, it has been run on the public GitHub (3.0 and 3.1) and Stripe specs with all six generators on:
+v0.1. Besides its own 36 tests, it has been run on the public GitHub (3.0 and 3.1) and Stripe specs with all six generators on:
 
 | Spec | Operations | Schemas | Generate | Compile output (strict `tsc`) |
 | --- | --- | --- | --- | --- |
@@ -56,6 +56,8 @@ Call sites to check for listPets (2):
   src/page.ts:4  export const all = () => listPets({ query: { limit: 10 } });
 ```
 
+With TypeScript installed in your project, call sites are found by symbol, not by text: renamed imports, `import * as api`, re-exports and the generated query options are followed, and comments or unrelated functions with the same name are left out. Without it, or in `.vue`, `.svelte` and `.astro` files, it is a text search.
+
 Changes are judged from the caller's side, so direction matters: a new enum value is safe in a request and a warning in a response; a property becoming optional is safe in a request and breaking in a response.
 
 ## Generators
@@ -96,6 +98,8 @@ import { Pet } from './api/zod';
 
 const pet = Pet.parse(json); // typed as Pet
 ```
+
+Schemas with read-only or write-only properties also get a request form, for validating forms before sending: `AccountWritable.parse(formValues)`.
 
 `zod({ strict: true })` annotates every schema with its generated type, so the compiler proves they agree. It is off by default because it adds about 10 s of type-checking on Stripe. Zod itself needs `strict: true` in your tsconfig.
 
@@ -159,7 +163,8 @@ Output is deterministic: no timestamps, sorted, and reordering the spec changes 
 ## Spec features handled
 
 - OpenAPI 3.0 and 3.1: `nullable`, `type: [x, 'null']`, `const`, `anyOf` with null.
-- Multi-file specs: `$ref`s to other files and URLs are pulled in, and their schemas become named types.
+- Swagger 2.0: converted on load, including body and form parameters, file uploads and collection formats.
+- Multi-file specs: `$ref`s and discriminator mappings to other files and URLs are pulled in, and their schemas become named types.
 - `allOf`, including members that only list `required`.
 - `oneOf`/`anyOf` with discriminators, with or without a mapping.
 - `readOnly` and `writeOnly`: left out of request and response types respectively, through references too.
@@ -184,13 +189,11 @@ export const routes = (): Plugin => ({
 
 ## Not done yet
 
-- Tested on two real APIs only.
-- Swagger 2.0 is rejected: convert it to OpenAPI 3 first.
-- The call-site search is a text search, not type-aware.
+- Tested on two real APIs only, both OpenAPI 3. Swagger 2.0 support is tested on kiln's own fixture, not on a real spec.
+- Swagger 2.0 security definitions are dropped, and `tsv` collections are sent comma-separated.
+- The symbol-based call-site search covers TypeScript and JavaScript files; framework files are searched as text.
 - Pagination styles outside the four listed above get no infinite query.
-- Zod schemas cover the response form only; there are no Zod schemas for the `…Writable` request forms.
 - Mock strings are placeholders (the property name, or a fixed value for dates, emails, UUIDs and URLs), not realistic fake data.
-- External files referenced only from a discriminator `mapping` are not pulled in.
 
 ## Develop
 
