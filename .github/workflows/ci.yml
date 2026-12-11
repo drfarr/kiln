@@ -14,7 +14,8 @@ concurrency:
 
 jobs:
   test:
-    runs-on: ubuntu-latest
+    # A self-hosted runner on the Mac mini, labelled for this repository.
+    runs-on: [self-hosted, macOS, ARM64, kiln]
     timeout-minutes: 10
     strategy:
       fail-fast: false
