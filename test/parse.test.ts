@@ -137,7 +137,11 @@ test('unsupported input fails with a clear message', () => {
 
 test('multi-file specs: other files are pulled in and their schemas become named types', async () => {
   const model = parseSpec(await loadSpec('test/fixtures/multi/openapi.yaml'));
-  assert.deepEqual(model.schemas.map((schema) => schema.name), ['Local', 'Owner', 'Pet', 'Problem']);
+  assert.deepEqual(model.schemas.map((schema) => schema.name), [
+    'Circle', 'Local', 'Owner', 'Pet', 'Problem', 'Shape', 'ShapeByMappingOnly', 'Square', 'Triangle',
+  ]);
+  assert.equal(typeOf(model, 'Shape'), '(Circle & { kind: "circle" }) | (Square & { kind: "square" })');
+  assert.equal(typeOf(model, 'Triangle'), '{\n  base: number;\n}', 'a file named only in a discriminator mapping is pulled in');
   assert.equal(typeOf(model, 'Pet'), '{\n  name: string;\n  owner?: Owner;\n  friends?: Array<Pet>;\n}');
   assert.equal(typeOf(model, 'Owner'), '{\n  name?: string;\n  pets?: Array<Pet>;\n}');
   assert.equal(typeOf(model, 'Local'), '{\n  problem?: Problem;\n  example?: Owner;\n}', 'a property called "example" is still a schema');

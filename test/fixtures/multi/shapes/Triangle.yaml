@@ -1,0 +1,4 @@
+type: object
+required: [base]
+properties:
+  base: { type: number }
