@@ -1,0 +1,163 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { bundle, loadSpec, parseSpec, printType, type ApiModel } from '../src/index.ts';
+
+// Raw OpenAPI is untyped, and one test reorders it.
+const rawPetshop: any = await loadSpec('test/fixtures/petshop.yaml');
+const petshop = parseSpec(rawPetshop);
+const typeOf = (model: ApiModel, name: string) => {
+  const entry = model.schemas.find((schema) => schema.name === name);
+  assert.ok(entry, `schema ${name} exists`);
+  return printType(entry.schema);
+};
+const minimal = (schemas: Record<string, unknown>, openapi = '3.1.0') =>
+  parseSpec({ openapi, info: { title: 't', version: '1' }, paths: {}, components: { schemas } });
+
+test('discriminated unions are tagged from the mapping', () => {
+  assert.equal(typeOf(petshop, 'Pet'), '(Cat & { kind: "cat" }) | (Dog & { kind: "dog" })');
+});
+
+test('allOf keeps named parents and merges inline members', () => {
+  assert.equal(typeOf(petshop, 'Cat'), 'PetBase & {\n  kind: "cat";\n  indoor?: boolean;\n}');
+});
+
+test('an allOf member that only lists `required` makes the inherited property required', () => {
+  assert.equal(typeOf(petshop, 'PetPatch'), 'PetBase & {\n  tag: string | null;\n}');
+});
+
+test('3.0 nullable, nullable refs through allOf, and string maps', () => {
+  const base = typeOf(petshop, 'PetBase');
+  assert.match(base, /tag\?: string \| null;/);
+  assert.match(base, /owner\?: Owner \| null;/);
+  assert.match(base, /meta\?: Record<string, string>;/);
+});
+
+test('recursive schemas stay references', () => {
+  assert.equal(typeOf(petshop, 'TreeNode'), '{\n  value: string;\n  children?: Array<TreeNode>;\n}');
+});
+
+test('schema names become safe identifiers and never shadow globals', () => {
+  const names = petshop.schemas.map((schema) => schema.name);
+  assert.ok(names.includes('WeirdNameV2'));
+  assert.ok(names.includes('ErrorModel'));
+  assert.ok(!names.includes('Error'));
+  assert.match(typeOf(petshop, 'WeirdNameV2'), /"content-type"\?: string;/);
+});
+
+test('operations get stable ids, merged parameters and classified bodies', () => {
+  const ids = petshop.operations.map((op) => op.id);
+  assert.deepEqual(ids, [...ids].sort());
+  assert.ok(ids.includes('deletePetsByPetId'), 'an id is derived when operationId is missing');
+
+  const list = petshop.operations.find((op) => op.id === 'listPets')!;
+  assert.deepEqual(list.params.map((param) => `${param.in}:${param.name}`), [
+    'header:X-Trace-Id',
+    'query:limit',
+    'query:status',
+    'query:tags',
+  ]);
+  assert.deepEqual(list.responses.map((response) => [response.status, response.kind]), [
+    ['200', 'json'],
+    ['default', 'json'],
+  ]);
+
+  const kinds = Object.fromEntries(petshop.operations.map((op) => [op.id, op.responses[0]?.kind]));
+  assert.equal(petshop.operations.find((op) => op.id === 'uploadPhoto')!.body?.kind, 'multipart');
+  assert.equal(kinds.downloadPhoto, 'binary');
+  assert.equal(kinds.streamEvents, 'sse');
+  assert.equal(kinds.getHealth, 'text');
+  assert.equal(kinds.deletePetsByPetId, 'empty');
+  assert.deepEqual(petshop.warnings, []);
+});
+
+test('OpenAPI 3.1: type arrays, null in anyOf, const and multi-type unions', () => {
+  const model = minimal({
+    A: { type: ['string', 'null'] },
+    B: { anyOf: [{ $ref: '#/components/schemas/A' }, { type: 'null' }] },
+    C: { const: 'fixed' },
+    D: { type: ['string', 'integer'] },
+    E: { type: 'object', properties: { a: { enum: ['x', null] } }, additionalProperties: false },
+    F: { oneOf: [{ type: 'string' }, { type: 'number' }], description: 'Either' },
+  });
+  assert.equal(typeOf(model, 'A'), 'string | null');
+  assert.equal(typeOf(model, 'B'), 'A | null');
+  assert.equal(typeOf(model, 'C'), '"fixed"');
+  assert.equal(typeOf(model, 'D'), 'string | number');
+  assert.equal(typeOf(model, 'E'), '{\n  a?: "x" | null;\n}');
+  assert.equal(typeOf(model, 'F'), 'string | number');
+});
+
+test('a discriminator without a mapping uses the schema names as tags', () => {
+  const model = minimal({
+    Shape: {
+      oneOf: [{ $ref: '#/components/schemas/Circle' }, { $ref: '#/components/schemas/Square' }],
+      discriminator: { propertyName: 'type' },
+    },
+    Circle: { type: 'object', properties: { type: { type: 'string' }, r: { type: 'number' } } },
+    Square: { type: 'object', properties: { type: { type: 'string' }, side: { type: 'number' } } },
+  });
+  assert.equal(typeOf(model, 'Shape'), '(Circle & { type: "Circle" }) | (Square & { type: "Square" })');
+});
+
+test('a discriminator tag is not applied to a variant that is not an object', () => {
+  const model = minimal({
+    Content: {
+      oneOf: [{ $ref: '#/components/schemas/Listing' }, { $ref: '#/components/schemas/File' }],
+      discriminator: { propertyName: 'type', mapping: { array: '#/components/schemas/Listing', file: '#/components/schemas/File' } },
+    },
+    Listing: { type: 'array', items: { type: 'string' } },
+    File: { type: 'object', properties: { size: { type: 'integer' } } },
+  });
+  assert.equal(typeOf(model, 'Content'), 'Listing | (File & { type: "file" })');
+});
+
+test('the same spec in a different order produces the same model', () => {
+  const shuffled = structuredClone(rawPetshop);
+  shuffled.paths = Object.fromEntries(Object.entries(rawPetshop.paths).reverse());
+  shuffled.components.schemas = Object.fromEntries(Object.entries(rawPetshop.components.schemas).reverse());
+  assert.deepEqual(parseSpec(shuffled), petshop);
+});
+
+test('transform hooks rename and filter without a plugin', () => {
+  const model = parseSpec(rawPetshop, {
+    operationName: (op) => (op.operationId === 'getPet' ? 'fetchPet' : undefined),
+    schemaName: (name) => (name === 'Problem' ? 'ApiProblem' : undefined),
+    filter: (op) => op.path !== '/health',
+  });
+  const ids = model.operations.map((op) => op.id);
+  assert.ok(ids.includes('fetchPet') && !ids.includes('getPet') && !ids.includes('getHealth'));
+  assert.ok(model.schemas.some((schema) => schema.name === 'ApiProblem'));
+});
+
+test('unsupported input fails with a clear message', () => {
+  assert.throws(() => parseSpec({ swagger: '2.0' }), /Swagger 2\.0 is not supported/);
+  assert.throws(() => parseSpec({ info: {} }), /Not an OpenAPI 3 document/);
+  assert.throws(() => minimal({ A: { $ref: './other.yaml#/A' } }), /External \$ref found/);
+  assert.throws(() => minimal({ A: { $ref: '#/components/schemas/Missing/x' } }), /Unresolved \$ref/);
+});
+
+test('multi-file specs: other files are pulled in and their schemas become named types', async () => {
+  const model = parseSpec(await loadSpec('test/fixtures/multi/openapi.yaml'));
+  assert.deepEqual(model.schemas.map((schema) => schema.name), ['Local', 'Owner', 'Pet', 'Problem']);
+  assert.equal(typeOf(model, 'Pet'), '{\n  name: string;\n  owner?: Owner;\n  friends?: Array<Pet>;\n}');
+  assert.equal(typeOf(model, 'Owner'), '{\n  name?: string;\n  pets?: Array<Pet>;\n}');
+  assert.equal(typeOf(model, 'Local'), '{\n  problem?: Problem;\n  example?: Owner;\n}', 'a property called "example" is still a schema');
+
+  const [list] = model.operations;
+  assert.equal(list!.id, 'listPets');
+  assert.deepEqual(list!.params.map((param) => `${param.in}:${param.name}`), ['query:limit']);
+  assert.deepEqual(list!.responses.map((response) => [response.status, response.schema && printType(response.schema)]), [
+    ['200', 'Array<Pet>'],
+    ['default', 'Problem'],
+  ]);
+  assert.deepEqual(model.warnings, []);
+});
+
+test('a remote spec cannot make kiln read local files', async () => {
+  const remote = { openapi: '3.0.3', paths: {}, components: { schemas: { A: { $ref: 'file:///etc/hosts' } } } };
+  await assert.rejects(bundle(remote, 'https://example.com/openapi.json', async () => ({})), /Refusing non-http \$ref/);
+  const relative = { openapi: '3.0.3', paths: {}, components: { schemas: { A: { $ref: '../../secrets.yaml' } } } };
+  const read: string[] = [];
+  await bundle(relative, 'https://example.com/a/b/openapi.json', async (location) => (read.push(location), { type: 'string' }));
+  assert.deepEqual(read, ['https://example.com/secrets.yaml'], 'relative refs stay on the remote host');
+});

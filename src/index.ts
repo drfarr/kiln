@@ -1,0 +1,17 @@
+export { bundle } from './bundle.ts';
+export { defineConfig, loadConfig, type Config } from './config.ts';
+export { diffModels, type Change, type Level } from './diff.ts';
+export { generate, loadSpec, type GenerateOptions, type GenerateResult } from './generate.ts';
+export { findCallSites, type CallSite } from './impact.ts';
+export type * from './ir.ts';
+export { parseSpec, type OperationInfo, type ParseOptions } from './parse.ts';
+export type { GeneratedFile, Plugin, PluginContext } from './plugin.ts';
+export { client } from './plugins/client.ts';
+export { drift } from './plugins/drift.ts';
+export { mocks } from './plugins/mocks.ts';
+export { query } from './plugins/query.ts';
+export { zod, type ZodOptions } from './plugins/zod.ts';
+export { operationNames, type OperationNames } from './plugins/shared.ts';
+export { types } from './plugins/types.ts';
+export { jsdoc, printType, type PrintOptions } from './print.ts';
+export { brokenOperations, formatChanges, summarize } from './report.ts';

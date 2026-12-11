@@ -1,0 +1,14 @@
+openapi: 3.0.3
+info:
+  title: Multi-file
+  version: '1'
+paths:
+  /pets:
+    $ref: './paths/pets.yaml'
+components:
+  schemas:
+    Local:
+      type: object
+      properties:
+        problem: { $ref: './common.yaml#/components/schemas/Problem' }
+        example: { $ref: './schemas/Owner.yaml' }

@@ -1,0 +1,215 @@
+# kiln
+
+OpenAPI to TypeScript. Like Kubb, Orval or Hey API, plus two things they leave to you:
+
+1. **It tells you what a spec change breaks.** Every regeneration prints a changelog (breaking, warning, info) and the lines in your code that call anything that broke.
+2. **It tells you when the live API drifts from the spec.** One call in development and every JSON response is checked against the spec.
+
+## Status
+
+v0.1. Besides its own 34 tests, it has been run on the public GitHub (3.0 and 3.1) and Stripe specs with all six generators on:
+
+| Spec | Operations | Schemas | Generate | Compile output (strict `tsc`) |
+| --- | --- | --- | --- | --- |
+| GitHub | 1,294 | 1,021 | 0.4 s | 4.4 s, 0 errors |
+| Stripe | 612 | 1,538 | 0.3 s | 3.0 s, 0 errors |
+
+- **Live GitHub API:** 10 unauthenticated calls returned typed data with no drift reported, the Zod schemas accepted the live responses, and a generated infinite query paged through a real list.
+- **Cross-check:** across the three spec files, all 2,571 mock responses pass the drift checker and all 3,559 mock schema values are accepted by their Zod schema. Three generators written separately agree on every schema.
+- **Stripe was not called live** (it needs a key). Its request encoding was checked with a captured request.
+
+## Use it
+
+```bash
+npm install && npm run build
+```
+
+```bash
+node dist/cli.js generate --input openapi.yaml --output src/api
+```
+
+```ts
+import { configure, getPet, listPets, unwrap } from './api';
+
+configure({ baseUrl: 'https://api.example.com', headers: () => ({ authorization: `Bearer ${token}` }) });
+
+// Every documented status is typed. No try/catch needed.
+const result = await getPet({ path: { petId: 1 } });
+if (result.ok) result.data;                      // Pet
+else if (result.status === 404) result.error;    // Problem
+
+// Or get the data and throw ApiError on any error response.
+const pets = await unwrap(listPets({ query: { limit: 10 } }));
+```
+
+## What a regeneration looks like
+
+```text
+API changes since the last generation: 2 breaking, 1 warning, 0 info
+
+  BREAKING  getPet  response 200 → meta: property removed
+  BREAKING  listPets  query.limit: now required
+  WARNING   getPet  response 200 → status: enum value added: "pending"
+
+Call sites to check for listPets (2):
+  src/page.ts:1  import { getPet, listPets } from './api';
+  src/page.ts:4  export const all = () => listPets({ query: { limit: 10 } });
+```
+
+Changes are judged from the caller's side, so direction matters: a new enum value is safe in a request and a warning in a response; a property becoming optional is safe in a request and breaking in a response.
+
+## Generators
+
+`types`, `client` and `drift` run by default. Add the others with `--plugins types,client,drift,query,zod,mocks` or in the config.
+
+### drift: is the API still what the spec says?
+
+```ts
+import { enableDriftDetection } from './api/drift';
+
+if (import.meta.env.DEV) enableDriftDetection();
+// [kiln] API drift in getPet (status 200):
+//   $.id: expected number, got string
+//   $.name: required by the spec but missing
+//   $.secret: returned by the API but not in the spec
+```
+
+### query: TanStack Query v5
+
+Plain option objects with no import from TanStack, so one file serves the React, Vue, Svelte and Solid adapters.
+
+```ts
+import { useInfiniteQuery, useMutation, useQuery } from '@tanstack/react-query';
+import { createPetMutation, getPetQuery, listOwnersInfiniteQuery } from './api/queries';
+
+const pet = useQuery(getPetQuery({ path: { petId: 1 } }));
+const owners = useInfiniteQuery(listOwnersInfiniteQuery());
+const create = useMutation(createPetMutation());
+```
+
+Infinite queries are generated only when the pagination style is recognisable from the spec: a `page` or `offset` parameter with a list response, a cursor parameter with a `next_cursor`-style field, or Stripe's `starting_after` with `has_more`. On GitHub that is 169 operations, on Stripe 124.
+
+### zod
+
+```ts
+import { Pet } from './api/zod';
+
+const pet = Pet.parse(json); // typed as Pet
+```
+
+`zod({ strict: true })` annotates every schema with its generated type, so the compiler proves they agree. It is off by default because it adds about 10 s of type-checking on Stripe. Zod itself needs `strict: true` in your tsconfig.
+
+### mocks
+
+A mock `fetch` that answers every operation with example data built from the spec. No service worker, no dependencies.
+
+```ts
+import { configure } from './api';
+import { mockFetch } from './api/mocks';
+
+configure({ fetch: mockFetch() });
+configure({ fetch: mockFetch({ getPet: ({ params }) => ({ status: 404, body: { title: `No pet ${params.petId}` } }) }) });
+```
+
+## Commands
+
+| Command | What it does |
+| --- | --- |
+| `kiln generate` | Generate, then report API changes since the last run. |
+| `kiln generate --check` | Write nothing; exit 1 if the output is stale. For CI. |
+| `kiln diff old.yaml new.yaml [--src dir]` | Compare two specs; exit 1 if breaking. |
+
+## Config
+
+`kiln.config.ts` (optional; `--input` and `--output` are enough):
+
+```ts
+import { client, defineConfig, drift, query, types, zod } from 'kiln-openapi';
+
+export default defineConfig({
+  input: './openapi.yaml',
+  output: './src/api',
+  importExtension: '',            // '.js' for Node ESM
+  plugins: [types(), client(), drift(), query(), zod()],
+  transform: {
+    // Change one name without writing a plugin.
+    operationName: (op) => (op.operationId === 'pets_list_v2' ? 'listPets' : undefined),
+    filter: (op) => !op.tags.includes('internal'),
+  },
+});
+```
+
+## What it generates
+
+A fixed number of files, however large the spec:
+
+| File | From | Contents |
+| --- | --- | --- |
+| `types.ts` | types | One type per schema, plus a `…Writable` form where read-only properties exist. |
+| `client.ts`, `index.ts` | client | One standalone function per operation (tree-shakeable). |
+| `runtime.ts` | client | The fetch wrapper: 2.0 kB gzipped, no dependencies. |
+| `drift.ts`, `drift-runtime.ts` | drift | Drift detection. Not imported by the client, so it stays out of production bundles. |
+| `queries.ts` | query | Query, infinite-query and mutation options. |
+| `zod.ts` | zod | One Zod schema per API schema. |
+| `mocks.ts`, `mock-runtime.ts` | mocks | The mock `fetch`. Reuses the drift schema table, so it adds little. |
+| `kiln.snapshot.json` | always | The parsed API. Commit it: the next run diffs against it. |
+
+Output is deterministic: no timestamps, sorted, and reordering the spec changes nothing. Each client function compiles to about 270 bytes of JavaScript before minifying.
+
+## Spec features handled
+
+- OpenAPI 3.0 and 3.1: `nullable`, `type: [x, 'null']`, `const`, `anyOf` with null.
+- Multi-file specs: `$ref`s to other files and URLs are pulled in, and their schemas become named types.
+- `allOf`, including members that only list `required`.
+- `oneOf`/`anyOf` with discriminators, with or without a mapping.
+- `readOnly` and `writeOnly`: left out of request and response types respectively, through references too.
+- Recursive schemas, `additionalProperties`, odd schema names.
+- JSON, multipart, form, text and binary bodies; server-sent events as a typed async iterator.
+- Query styles: repeated keys, comma, pipe and space separated, and brackets (`filter[status]=x`, `expand[0]=a`), for form bodies too.
+
+## Plugins
+
+A plugin is a function from the parsed model to files:
+
+```ts
+import type { Plugin } from 'kiln-openapi';
+
+export const routes = (): Plugin => ({
+  name: 'routes',
+  generate: ({ model }) => [
+    { path: 'routes.txt', content: model.operations.map((op) => `${op.method} ${op.path}`).join('\n') },
+  ],
+});
+```
+
+## Not done yet
+
+- Tested on two real APIs only.
+- Swagger 2.0 is rejected: convert it to OpenAPI 3 first.
+- The call-site search is a text search, not type-aware.
+- Pagination styles outside the four listed above get no infinite query.
+- Zod schemas cover the response form only; there are no Zod schemas for the `…Writable` request forms.
+- Mock strings are placeholders (the property name, or a fixed value for dates, emails, UUIDs and URLs), not realistic fake data.
+- External files referenced only from a discriminator `mapping` are not pulled in.
+
+## Develop
+
+Needs Node 22.18 or later.
+
+```bash
+npm test
+```
+
+To repeat the real-spec runs, put OpenAPI JSON files in `test/.tmp/real/specs/`, then:
+
+```bash
+sh test/real.sh
+```
+
+```bash
+node test/real-check.ts
+```
+
+```bash
+node test/real-live.ts
+```

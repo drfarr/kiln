@@ -1,0 +1,14 @@
+get:
+  operationId: listPets
+  parameters:
+    - $ref: '../common.yaml#/components/parameters/Limit'
+  responses:
+    '200':
+      description: OK
+      content:
+        application/json:
+          schema:
+            type: array
+            items: { $ref: '../schemas/Pet.yaml' }
+    default:
+      $ref: '../common.yaml#/components/responses/Problem'

@@ -1,0 +1,183 @@
+/**
+ * A mock `fetch` that answers every operation with example data built from the spec.
+ * No service worker and no dependencies, so it works the same in tests, Node and the browser.
+ */
+import type { DriftNode, Manifest } from './drift-runtime.ts';
+
+export interface MockRoute {
+  id: string;
+  method: string;
+  path: string;
+  status: number;
+  kind: string;
+}
+
+export interface MockRequest {
+  /** The operation that matched. */
+  id: string;
+  method: string;
+  url: URL;
+  /** Path parameters, for example `{ petId: '1' }`. */
+  params: Record<string, string>;
+  /** The request body: parsed JSON, form fields as an object, or the raw value. */
+  body: unknown;
+}
+
+export interface MockReply {
+  status?: number;
+  body?: unknown;
+  headers?: Record<string, string>;
+}
+
+export type MockHandler = (request: MockRequest) => MockReply | void | Promise<MockReply | void>;
+
+const CUT = Symbol('cut');
+const FORMATS: Record<string, string> = {
+  'date-time': '2024-01-01T00:00:00Z',
+  date: '2024-01-01',
+  email: 'user@example.com',
+  uuid: '00000000-0000-4000-8000-000000000000',
+  uri: 'https://example.com',
+  url: 'https://example.com',
+};
+/** Past this many values, optional properties and array items are left out, to keep huge schemas usable. */
+const BUDGET = 5000;
+
+/** Builds a deterministic example value for a schema. The result always satisfies the drift checker. */
+export function example(node: DriftNode, schemas: Record<string, DriftNode>): unknown {
+  let spent = 0;
+  const build = (current: DriftNode, stack: string[], hint: string): unknown => {
+    spent++;
+    const value = bare(current, stack, hint);
+    return value === CUT && current.n ? null : value;
+  };
+  const bare = (current: DriftNode, stack: string[], hint: string): unknown => {
+    switch (current.t) {
+      case 'ref': {
+        const target = schemas[current.name];
+        if (!target) return {};
+        // A schema that contains itself cannot be expanded forever: the caller leaves this value out.
+        if (stack.includes(current.name)) return CUT;
+        return build(target, [...stack, current.name], hint);
+      }
+      case 'any':
+        return {};
+      case 'null':
+        return null;
+      case 'boolean':
+        return true;
+      case 'number':
+        return 1;
+      case 'string':
+        return FORMATS[current.f ?? ''] ?? hint;
+      case 'enum':
+        return current.v[0] ?? null;
+      case 'array': {
+        if (spent > BUDGET) return [];
+        const item = build(current.items, stack, hint);
+        return item === CUT ? [] : [item];
+      }
+      case 'object': {
+        const out: Record<string, unknown> = {};
+        for (const [key, prop] of Object.entries(current.props)) {
+          const required = current.req.includes(key);
+          if (!required && spent > BUDGET) continue;
+          const value = build(prop, stack, key);
+          if (value !== CUT) out[key] = value;
+          else if (required) out[key] = null;
+        }
+        return out;
+      }
+      case 'union': {
+        for (const variant of current.of) {
+          const value = build(variant, stack, hint);
+          if (value !== CUT) return value;
+        }
+        return CUT;
+      }
+      case 'all': {
+        const parts = current.of.map((part) => build(part, stack, hint));
+        if (parts.includes(CUT)) return CUT;
+        const isRecord = (value: unknown) => typeof value === 'object' && value !== null && !Array.isArray(value);
+        return parts.every(isRecord) ? Object.assign({}, ...parts) : parts[0];
+      }
+    }
+  };
+  const value = build(node, [], 'string');
+  return value === CUT ? null : value;
+}
+
+function readBody(body: unknown): unknown {
+  if (typeof body === 'string') {
+    try {
+      return JSON.parse(body);
+    } catch {
+      return body;
+    }
+  }
+  if (body instanceof URLSearchParams || body instanceof FormData) return Object.fromEntries(body.entries());
+  return body;
+}
+
+function respond(kind: string, status: number, body: unknown, headers: Record<string, string> = {}): Response {
+  if (kind === 'empty' || status === 204 || status === 205 || status === 304) return new Response(null, { status, headers });
+  if (kind === 'json') {
+    return new Response(JSON.stringify(body ?? null), { status, headers: { 'content-type': 'application/json', ...headers } });
+  }
+  if (kind === 'sse' || kind === 'sse-text') {
+    const data = typeof body === 'string' ? body : JSON.stringify(body ?? {});
+    return new Response(`data: ${data}\n\n`, { status, headers: { 'content-type': 'text/event-stream', ...headers } });
+  }
+  if (kind === 'binary') {
+    return new Response(body instanceof Blob ? body : new Blob([]), { status, headers: { 'content-type': 'application/octet-stream', ...headers } });
+  }
+  return new Response(typeof body === 'string' ? body : 'string', { status, headers: { 'content-type': 'text/plain', ...headers } });
+}
+
+/**
+ * Returns a `fetch` replacement. Each operation answers with its first success response,
+ * filled with example data, unless a handler in `overrides` returns something else.
+ */
+export function createMockFetch(
+  manifest: Manifest,
+  routes: MockRoute[],
+  overrides: Record<string, MockHandler | undefined> = {},
+): typeof fetch {
+  const table = routes
+    .map((route) => {
+      const names: string[] = [];
+      const pattern = route.path
+        .split(/(\{[^}]+\})/)
+        .map((part) => {
+          if (!part.startsWith('{')) return part.replace(/[.*+?^$()|[\]\\]/g, '\\$&');
+          names.push(part.slice(1, -1));
+          return '([^/]+)';
+        })
+        .join('');
+      return { route, names, regex: new RegExp(`${pattern}/?$`) };
+    })
+    // Literal paths win over parameterised ones: /pets/mine before /pets/{id}.
+    .sort((a, b) => a.names.length - b.names.length || b.route.path.length - a.route.path.length);
+
+  const mock = async (input: unknown, init?: { method?: string; body?: unknown }): Promise<Response> => {
+    const raw = typeof input === 'string' ? input : input instanceof URL ? input.href : String((input as { url?: string }).url);
+    const url = new URL(raw, 'http://mock.local');
+    const method = (init?.method ?? (input as { method?: string }).method ?? 'GET').toUpperCase();
+    for (const { route, names, regex } of table) {
+      if (route.method !== method) continue;
+      const match = regex.exec(url.pathname);
+      if (!match) continue;
+      const params = Object.fromEntries(names.map((name, i) => [name, decodeURIComponent(match[i + 1]!)]));
+      const reply = await overrides[route.id]?.({ id: route.id, method, url, params, body: readBody(init?.body) });
+      if (reply) {
+        const status = reply.status ?? route.status;
+        const kind = reply.body === undefined ? 'empty' : typeof reply.body === 'string' && route.kind !== 'json' ? route.kind : 'json';
+        return respond(status === route.status && reply.body === undefined ? route.kind : kind, status, reply.body, reply.headers);
+      }
+      const node = manifest.operations[route.id]?.[String(route.status)];
+      return respond(route.kind, route.status, node ? example(node, manifest.schemas) : undefined);
+    }
+    return respond('json', 404, { message: `No mock for ${method} ${url.pathname}` });
+  };
+  return mock as typeof fetch;
+}
