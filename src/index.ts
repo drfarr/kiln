@@ -3,7 +3,7 @@ export { convertSwagger2 } from './swagger2.ts';
 export { defineConfig, loadConfig, type Config } from './config.ts';
 export { diffModels, type Change, type Level } from './diff.ts';
 export { generate, loadSpec, type GenerateOptions, type GenerateResult } from './generate.ts';
-export { findCallSites, type CallSite } from './impact.ts';
+export { findCallSites, findUsages, type CallSite, type Usages } from './impact.ts';
 export type * from './ir.ts';
 export { parseSpec, type OperationInfo, type ParseOptions } from './parse.ts';
 export type { GeneratedFile, Plugin, PluginContext } from './plugin.ts';
