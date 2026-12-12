@@ -234,7 +234,7 @@ npm version patch --no-git-tag-version
 
 A version with a suffix, such as `1.0.0-rc.1`, goes to the npm `next` tag and is marked as a pre-release on GitHub.
 
-CI stages the version on npm with the `NPM_TOKEN` repository secret. It becomes installable once a maintainer approves it, under Staged Packages on npmjs.com or with the stage id printed by the workflow's "Stage on npm" step:
+CI publishes with the `NPM_TOKEN` repository secret, a granular npm token with "Bypass two-factor authentication" ticked. With a token that lacks it, the version is staged instead and becomes installable once a maintainer approves it, under Staged Packages on npmjs.com or with the stage id printed by the workflow's "Publish to npm" step:
 
 ```bash
 npx -y npm@latest stage approve <stage-id>
