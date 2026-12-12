@@ -189,7 +189,10 @@ async function read(response: Response, kind: ResponseKind): Promise<unknown> {
 export async function request(op: OperationSpec, args: RequestArgs = {}, init: RequestOptions = {}): Promise<any> {
   const path = op.path.replace(/\{([^}]+)\}/g, (_, name: string) => encodeURIComponent(text(args.path?.[name])));
   const search = new URLSearchParams(pairs(args.query, op.styles)).toString();
-  const url = (init.baseUrl ?? config.baseUrl).replace(/\/$/, '') + path + (search ? `?${search}` : '');
+  const base = (init.baseUrl ?? config.baseUrl).replace(/\/$/, '');
+  // An operation at "/" is the base URL itself. Adding the slash would ask for
+  // ".../v1/", which many servers redirect to ".../v1" at the cost of a round trip.
+  const url = base + (path === '/' && base ? '' : path) + (search ? `?${search}` : '');
 
   const headers = new Headers(typeof config.headers === 'function' ? await config.headers() : config.headers);
   for (const [key, value] of Object.entries(args.headers ?? {})) {

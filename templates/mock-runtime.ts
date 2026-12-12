@@ -154,10 +154,13 @@ export function createMockFetch(
           return '([^/]+)';
         })
         .join('');
-      return { route, names, regex: new RegExp(`${pattern}/?$`) };
+      // An operation at "/" is requested as the base URL itself, and the mock does
+      // not know where the base path ends, so it matches any path and is tried last.
+      const isRoot = route.path === '/';
+      return { route, names, isRoot, regex: isRoot ? /^/ : new RegExp(`${pattern}/?$`) };
     })
     // Literal paths win over parameterised ones: /pets/mine before /pets/{id}.
-    .sort((a, b) => a.names.length - b.names.length || b.route.path.length - a.route.path.length);
+    .sort((a, b) => Number(a.isRoot) - Number(b.isRoot) || a.names.length - b.names.length || b.route.path.length - a.route.path.length);
 
   const mock = async (input: unknown, init?: { method?: string; body?: unknown }): Promise<Response> => {
     const raw = typeof input === 'string' ? input : input instanceof URL ? input.href : String((input as { url?: string }).url);
