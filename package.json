@@ -1,5 +1,5 @@
 {
-  "name": "@danfarr/kiln",
+  "name": "@dan-farr/kiln",
   "version": "0.1.1",
   "description": "OpenAPI to TypeScript generator that tells you what a spec change breaks and when the live API drifts from the spec.",
   "type": "module",
