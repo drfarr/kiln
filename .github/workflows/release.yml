@@ -1,9 +1,8 @@
 name: Release
 
 # Runs on every push to main. When the version in package.json has no v* tag
-# yet, it checks the code, stages the package on npm for a maintainer to
-# approve, then tags the commit and publishes a GitHub release with generated
-# notes and the tarball attached.
+# yet, it checks and packs the code, publishes the package to npm, then tags the
+# commit and publishes a GitHub release with generated notes and the tarball.
 # So a release is cut by merging a version bump; any other push is a no-op.
 on:
   push:
@@ -11,23 +10,30 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: write
+  contents: read
 
 concurrency:
   group: release
   cancel-in-progress: false
 
 jobs:
-  release:
+  build:
     runs-on: [self-hosted, macOS, ARM64, kiln]
     timeout-minutes: 10
+    outputs:
+      release: ${{ steps.version.outputs.release }}
+      name: ${{ steps.version.outputs.name }}
+      version: ${{ steps.version.outputs.version }}
+      tag: ${{ steps.version.outputs.tag }}
+      tarball: ${{ steps.version.outputs.tarball }}
+      dist_tag: ${{ steps.version.outputs.dist_tag }}
+      prerelease: ${{ steps.version.outputs.prerelease }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
           node-version: 22
           cache: npm
-          registry-url: https://registry.npmjs.org
       - name: Decide whether this version is unreleased
         id: version
         run: |
@@ -59,37 +65,71 @@ jobs:
           npm test
           npm run build
           npm pack
+      - uses: actions/upload-artifact@v4
+        if: steps.version.outputs.release == 'true'
+        with:
+          name: package
+          path: ${{ steps.version.outputs.tarball }}
+          if-no-files-found: error
+          retention-days: 7
+
+  # npm trusted publishing needs a GitHub-hosted runner, so this job does not
+  # run on the Mac mini. It only publishes the tarball the build job made.
+  publish:
+    needs: build
+    if: needs.build.outputs.release == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write # create the tag and the GitHub release
+      id-token: write # npm trusted publishing (OIDC)
+    env:
+      NAME: ${{ needs.build.outputs.name }}
+      VERSION: ${{ needs.build.outputs.version }}
+      DIST_TAG: ${{ needs.build.outputs.dist_tag }}
+      TARBALL: ${{ needs.build.outputs.tarball }}
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: package
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          registry-url: https://registry.npmjs.org
       # npm goes first: if it fails there is no tag yet, so a re-run retries.
       # If a later step fails instead, the re-run sees the version on npm and
       # skips straight to the GitHub release.
-      - name: Stage on npm
-        if: steps.version.outputs.release == 'true'
-        env:
-          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
-          NAME: ${{ steps.version.outputs.name }}
-          VERSION: ${{ steps.version.outputs.version }}
-          DIST_TAG: ${{ steps.version.outputs.dist_tag }}
-          TARBALL: ${{ steps.version.outputs.tarball }}
+      - name: Publish to npm with trusted publishing
+        id: publish
+        continue-on-error: true
         run: |
-          if [ -z "$NODE_AUTH_TOKEN" ]; then
-            echo "::error::The NPM_TOKEN repository secret is not set"
-            exit 1
-          fi
           if [ "$(npm view "$NAME@$VERSION" version 2>/dev/null)" = "$VERSION" ]; then
             echo "$NAME@$VERSION is already on npm; skipping."
           else
-            # Stage, not publish: staging needs no 2FA, so any token with write
-            # access works. A maintainer then approves the version on npmjs.com
-            # (Staged Packages tab), which is what makes it installable.
-            npx -y npm@^12 stage publish "$TARBALL" --access public --tag "$DIST_TAG"
+            # No token: npm exchanges the workflow's OIDC identity for publish
+            # rights, if this workflow is a trusted publisher of the package.
+            npx -y npm@^12 publish "$TARBALL" --access public --tag "$DIST_TAG"
           fi
+      # Fallback while no trusted publisher is configured: stage the version
+      # with the token. A maintainer then approves it on npmjs.com (Staged
+      # Packages tab), which is what makes it installable.
+      - name: Stage on npm for approval instead
+        if: steps.publish.outcome == 'failure'
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+        run: |
+          if [ -z "$NODE_AUTH_TOKEN" ]; then
+            echo "::error::Trusted publishing failed and there is no NPM_TOKEN secret to stage with"
+            exit 1
+          fi
+          echo "::warning::Trusted publishing failed; staging $NAME@$VERSION for approval instead"
+          npx -y npm@^12 stage publish "$TARBALL" --access public --tag "$DIST_TAG"
       - name: Tag and publish the GitHub release
-        if: steps.version.outputs.release == 'true'
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: ${{ steps.version.outputs.tag }}
+          tag_name: ${{ needs.build.outputs.tag }}
           target_commitish: ${{ github.sha }}
-          files: ${{ steps.version.outputs.tarball }}
+          files: ${{ needs.build.outputs.tarball }}
           generate_release_notes: true
           fail_on_unmatched_files: true
-          prerelease: ${{ steps.version.outputs.prerelease }}
+          prerelease: ${{ needs.build.outputs.prerelease }}

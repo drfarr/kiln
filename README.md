@@ -226,13 +226,15 @@ node test/real-live.ts
 
 ## Release
 
-Releases are cut by CI. Bump the version in a pull request; when it merges to `main`, the Release workflow sees a version with no `v*` tag, runs the checks, stages the package on npm, then tags the commit and publishes a GitHub release with generated notes and the tarball attached. Pushes that do not change the version release nothing.
+Releases are cut by CI. Bump the version in a pull request; when it merges to `main`, the Release workflow sees a version with no `v*` tag, runs the checks, publishes to npm, then tags the commit and publishes a GitHub release with generated notes and the tarball attached. Pushes that do not change the version release nothing.
 
 ```bash
-npm version minor --no-git-tag-version
+npm version patch --no-git-tag-version
 ```
 
-A version with a suffix, such as `1.0.0-rc.1`, goes to the npm `next` tag and is marked as a pre-release on GitHub. Staging needs an `NPM_TOKEN` repository secret with write access. The version becomes installable once a maintainer approves it, under Staged Packages on npmjs.com or with the stage id printed by the workflow's "Stage on npm" step:
+A version with a suffix, such as `1.0.0-rc.1`, goes to the npm `next` tag and is marked as a pre-release on GitHub.
+
+Publishing uses npm trusted publishing, so it needs no token: the package's settings on npmjs.com list `release.yml` in this repository as a trusted publisher with `npm publish` allowed. If that is not set up, the workflow falls back to staging the version with the `NPM_TOKEN` secret, and a maintainer approves it under Staged Packages on npmjs.com or with the stage id from the run:
 
 ```bash
 npx -y npm@latest stage approve <stage-id>
