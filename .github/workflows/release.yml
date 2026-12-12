@@ -36,6 +36,9 @@ jobs:
           echo "name=$name" >> "$GITHUB_OUTPUT"
           echo "version=$version" >> "$GITHUB_OUTPUT"
           echo "tag=$tag" >> "$GITHUB_OUTPUT"
+          # npm pack names a scoped package @scope/name as scope-name-<version>.tgz.
+          tarball="$(printf '%s' "$name" | sed -e 's/^@//' -e 's|/|-|')-$version.tgz"
+          echo "tarball=$tarball" >> "$GITHUB_OUTPUT"
           case "$version" in
             *-*) echo "dist_tag=next" >> "$GITHUB_OUTPUT"; echo "prerelease=true" >> "$GITHUB_OUTPUT" ;;
             *) echo "dist_tag=latest" >> "$GITHUB_OUTPUT"; echo "prerelease=false" >> "$GITHUB_OUTPUT" ;;
@@ -65,6 +68,7 @@ jobs:
           NAME: ${{ steps.version.outputs.name }}
           VERSION: ${{ steps.version.outputs.version }}
           DIST_TAG: ${{ steps.version.outputs.dist_tag }}
+          TARBALL: ${{ steps.version.outputs.tarball }}
         run: |
           if [ -z "$NODE_AUTH_TOKEN" ]; then
             echo "::error::The NPM_TOKEN repository secret is not set"
@@ -73,7 +77,7 @@ jobs:
           if [ "$(npm view "$NAME@$VERSION" version 2>/dev/null)" = "$VERSION" ]; then
             echo "$NAME@$VERSION is already on npm; skipping."
           else
-            npm publish "$NAME-$VERSION.tgz" --access public --tag "$DIST_TAG"
+            npm publish "$TARBALL" --access public --tag "$DIST_TAG"
           fi
       - name: Tag and publish the GitHub release
         if: steps.version.outputs.release == 'true'
@@ -81,7 +85,7 @@ jobs:
         with:
           tag_name: ${{ steps.version.outputs.tag }}
           target_commitish: ${{ github.sha }}
-          files: ${{ steps.version.outputs.name }}-${{ steps.version.outputs.version }}.tgz
+          files: ${{ steps.version.outputs.tarball }}
           generate_release_notes: true
           fail_on_unmatched_files: true
           prerelease: ${{ steps.version.outputs.prerelease }}
