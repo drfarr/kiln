@@ -21,12 +21,14 @@ v0.1. Besides its own 36 tests, it has been run on the public GitHub (3.0 and 3.
 ## Use it
 
 ```bash
-npm install && npm run build
+npm install --save-dev @danfarr/kiln
 ```
 
 ```bash
-node dist/cli.js generate --input openapi.yaml --output src/api
+npx kiln generate --input openapi.yaml --output src/api
 ```
+
+Needs Node 22.18 or later.
 
 ```ts
 import { configure, getPet, listPets, unwrap } from './api';
@@ -128,7 +130,7 @@ configure({ fetch: mockFetch({ getPet: ({ params }) => ({ status: 404, body: { t
 `kiln.config.ts` (optional; `--input` and `--output` are enough):
 
 ```ts
-import { client, defineConfig, drift, query, types, zod } from 'kiln-openapi';
+import { client, defineConfig, drift, query, types, zod } from '@danfarr/kiln';
 
 export default defineConfig({
   input: './openapi.yaml',
@@ -177,7 +179,7 @@ Output is deterministic: no timestamps, sorted, and reordering the spec changes 
 A plugin is a function from the parsed model to files:
 
 ```ts
-import type { Plugin } from 'kiln-openapi';
+import type { Plugin } from '@danfarr/kiln';
 
 export const routes = (): Plugin => ({
   name: 'routes',
