@@ -1,24 +1,15 @@
 # kiln
 
-OpenAPI to TypeScript. Like Kubb, Orval or Hey API, plus two things they leave to you:
+[![npm](https://img.shields.io/npm/v/@dan-farr/kiln)](https://www.npmjs.com/package/@dan-farr/kiln)
+
+An OpenAPI to TypeScript generator. It writes a typed client from your spec, like Kubb, Orval or Hey API, and adds two things they leave to you:
 
 1. **It tells you what a spec change breaks.** Every regeneration prints a changelog (breaking, warning, info) and the lines in your code that call anything that broke.
 2. **It tells you when the live API drifts from the spec.** One call in development and every JSON response is checked against the spec.
 
-## Status
+It reads OpenAPI 3.0, 3.1 and Swagger 2.0, and can also generate TanStack Query options, Zod schemas and a mock `fetch`. The generated client has no dependencies.
 
-v0.1. Besides its own 36 tests, it has been run on the public GitHub (3.0 and 3.1) and Stripe specs with all six generators on:
-
-| Spec | Operations | Schemas | Generate | Compile output (strict `tsc`) |
-| --- | --- | --- | --- | --- |
-| GitHub | 1,294 | 1,021 | 0.4 s | 4.4 s, 0 errors |
-| Stripe | 612 | 1,538 | 0.3 s | 3.0 s, 0 errors |
-
-- **Live GitHub API:** 10 unauthenticated calls returned typed data with no drift reported, the Zod schemas accepted the live responses, and a generated infinite query paged through a real list.
-- **Cross-check:** across the three spec files, all 2,571 mock responses pass the drift checker and all 3,559 mock schema values are accepted by their Zod schema. Three generators written separately agree on every schema.
-- **Stripe was not called live** (it needs a key). Its request encoding was checked with a captured request.
-
-## Use it
+## Quick start
 
 ```bash
 npm install --save-dev @dan-farr/kiln
@@ -28,7 +19,9 @@ npm install --save-dev @dan-farr/kiln
 npx kiln generate --input openapi.yaml --output src/api
 ```
 
-Needs Node 22.18 or later.
+Needs Node 22.18 or later. The package is `@dan-farr/kiln`; the command it installs is `kiln`.
+
+Then call the API with the generated functions:
 
 ```ts
 import { configure, getPet, listPets, unwrap } from './api';
@@ -189,6 +182,19 @@ export const routes = (): Plugin => ({
 });
 ```
 
+## Status
+
+v0.1. Besides its own 36 tests, it has been run on the public GitHub (3.0 and 3.1) and Stripe specs with all six generators on:
+
+| Spec | Operations | Schemas | Generate | Compile output (strict `tsc`) |
+| --- | --- | --- | --- | --- |
+| GitHub | 1,294 | 1,021 | 0.4 s | 4.4 s, 0 errors |
+| Stripe | 612 | 1,538 | 0.3 s | 3.0 s, 0 errors |
+
+- **Live GitHub API:** 10 unauthenticated calls returned typed data with no drift reported, the Zod schemas accepted the live responses, and a generated infinite query paged through a real list.
+- **Cross-check:** across the three spec files, all 2,571 mock responses pass the drift checker and all 3,559 mock schema values are accepted by their Zod schema. Three generators written separately agree on every schema.
+- **Stripe was not called live** (it needs a key). Its request encoding was checked with a captured request.
+
 ## Not done yet
 
 - Tested on two real APIs only, both OpenAPI 3. Swagger 2.0 support is tested on kiln's own fixture, not on a real spec.
@@ -227,4 +233,8 @@ Releases are cut by CI. Bump the version in a pull request; when it merges to `m
 npm version minor --no-git-tag-version
 ```
 
-A version with a suffix, such as `1.0.0-rc.1`, goes to the npm `next` tag and is marked as a pre-release on GitHub. Staging needs an `NPM_TOKEN` repository secret with write access. The version becomes installable once a maintainer approves it under Staged Packages on npmjs.com.
+A version with a suffix, such as `1.0.0-rc.1`, goes to the npm `next` tag and is marked as a pre-release on GitHub. Staging needs an `NPM_TOKEN` repository secret with write access. The version becomes installable once a maintainer approves it, under Staged Packages on npmjs.com or with the stage id printed by the workflow's "Stage on npm" step:
+
+```bash
+npx -y npm@latest stage approve <stage-id>
+```
