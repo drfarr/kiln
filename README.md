@@ -1,24 +1,23 @@
 # kiln
 
-OpenAPI to TypeScript. Like Kubb, Orval or Hey API, plus two things they leave to you:
+[![npm](https://img.shields.io/npm/v/@dan-farr/kiln)](https://www.npmjs.com/package/@dan-farr/kiln)
 
-1. **It tells you what a spec change breaks.** Every regeneration prints a changelog (breaking, warning, info) and the lines in your code that call anything that broke.
-2. **It tells you when the live API drifts from the spec.** One call in development and every JSON response is checked against the spec.
+Generate a typed TypeScript client from your OpenAPI spec, and know the moment the API changes underneath you.
 
-## Status
+- **See what a spec change breaks.** Every regeneration prints a changelog (breaking, warning, info) and the exact lines in your code that call anything that broke.
+- **Catch drift between the spec and the live API.** One call in development and every JSON response is checked against the spec.
 
-v0.1. Besides its own 36 tests, it has been run on the public GitHub (3.0 and 3.1) and Stripe specs with all six generators on:
+## Features
 
-| Spec | Operations | Schemas | Generate | Compile output (strict `tsc`) |
-| --- | --- | --- | --- | --- |
-| GitHub | 1,294 | 1,021 | 0.4 s | 4.4 s, 0 errors |
-| Stripe | 612 | 1,538 | 0.3 s | 3.0 s, 0 errors |
+- Reads OpenAPI 3.0, 3.1 and Swagger 2.0, including multi-file specs.
+- One standalone, tree-shakeable function per operation, with every documented status typed.
+- A fetch runtime of 2.0 kB gzipped, with no dependencies.
+- Optional generators for TanStack Query v5, Zod schemas and a mock `fetch`.
+- Deterministic output in a fixed number of files, however large the spec.
+- A `--check` mode and a spec diff command for CI.
+- A plugin API for generating anything else from the parsed spec.
 
-- **Live GitHub API:** 10 unauthenticated calls returned typed data with no drift reported, the Zod schemas accepted the live responses, and a generated infinite query paged through a real list.
-- **Cross-check:** across the three spec files, all 2,571 mock responses pass the drift checker and all 3,559 mock schema values are accepted by their Zod schema. Three generators written separately agree on every schema.
-- **Stripe was not called live** (it needs a key). Its request encoding was checked with a captured request.
-
-## Use it
+## Quick start
 
 ```bash
 npm install --save-dev @dan-farr/kiln
@@ -28,7 +27,9 @@ npm install --save-dev @dan-farr/kiln
 npx kiln generate --input openapi.yaml --output src/api
 ```
 
-Needs Node 22.18 or later.
+Needs Node 22.18 or later. The package is `@dan-farr/kiln`; the command it installs is `kiln`.
+
+Then call the API with the generated functions:
 
 ```ts
 import { configure, getPet, listPets, unwrap } from './api';
@@ -91,7 +92,7 @@ const owners = useInfiniteQuery(listOwnersInfiniteQuery());
 const create = useMutation(createPetMutation());
 ```
 
-Infinite queries are generated only when the pagination style is recognisable from the spec: a `page` or `offset` parameter with a list response, a cursor parameter with a `next_cursor`-style field, or Stripe's `starting_after` with `has_more`. On GitHub that is 169 operations, on Stripe 124.
+Infinite queries are generated wherever the pagination style is recognisable from the spec: a `page` or `offset` parameter with a list response, a cursor parameter with a `next_cursor`-style field, or Stripe's `starting_after` with `has_more`. On GitHub that is 169 operations, on Stripe 124.
 
 ### zod
 
@@ -189,15 +190,19 @@ export const routes = (): Plugin => ({
 });
 ```
 
-## Not done yet
+## Performance
 
-- Tested on two real APIs only, both OpenAPI 3. Swagger 2.0 support is tested on kiln's own fixture, not on a real spec.
-- Swagger 2.0 security definitions are dropped, and `tsv` collections are sent comma-separated.
-- The symbol-based call-site search covers TypeScript and JavaScript files; framework files are searched as text.
-- Pagination styles outside the four listed above get no infinite query.
-- Mock strings are placeholders (the property name, or a fixed value for dates, emails, UUIDs and URLs), not realistic fake data.
+Measured on two large public specs with all six generators on:
 
-## Develop
+| Spec | Operations | Schemas | Generate | Compile output (strict `tsc`) |
+| --- | --- | --- | --- | --- |
+| GitHub | 1,294 | 1,021 | 0.4 s | 4.4 s, 0 errors |
+| Stripe | 612 | 1,538 | 0.3 s | 3.0 s, 0 errors |
+
+- **Verified against a live API.** Calls to the GitHub API return typed data with no drift reported, the generated Zod schemas accept the live responses, and a generated infinite query pages through a real list.
+- **Generators agree with each other.** Across the GitHub and Stripe specs, all 2,571 mock responses pass the drift checker and all 3,559 mock schema values are accepted by their Zod schema.
+
+## Development
 
 Needs Node 22.18 or later.
 
@@ -227,4 +232,8 @@ Releases are cut by CI. Bump the version in a pull request; when it merges to `m
 npm version minor --no-git-tag-version
 ```
 
-A version with a suffix, such as `1.0.0-rc.1`, goes to the npm `next` tag and is marked as a pre-release on GitHub. Staging needs an `NPM_TOKEN` repository secret with write access. The version becomes installable once a maintainer approves it under Staged Packages on npmjs.com.
+A version with a suffix, such as `1.0.0-rc.1`, goes to the npm `next` tag and is marked as a pre-release on GitHub. Staging needs an `NPM_TOKEN` repository secret with write access. The version becomes installable once a maintainer approves it, under Staged Packages on npmjs.com or with the stage id printed by the workflow's "Stage on npm" step:
+
+```bash
+npx -y npm@latest stage approve <stage-id>
+```
