@@ -21,12 +21,14 @@ v0.1. Besides its own 36 tests, it has been run on the public GitHub (3.0 and 3.
 ## Use it
 
 ```bash
-npm install && npm run build
+npm install --save-dev kiln-openapi
 ```
 
 ```bash
-node dist/cli.js generate --input openapi.yaml --output src/api
+npx kiln generate --input openapi.yaml --output src/api
 ```
+
+Needs Node 22.18 or later.
 
 ```ts
 import { configure, getPet, listPets, unwrap } from './api';
