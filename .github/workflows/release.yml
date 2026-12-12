@@ -1,8 +1,9 @@
 name: Release
 
 # Runs on every push to main. When the version in package.json has no v* tag
-# yet, it checks the code, publishes the package to npm, then tags the commit
-# and publishes a GitHub release with generated notes and the tarball attached.
+# yet, it checks the code, stages the package on npm for a maintainer to
+# approve, then tags the commit and publishes a GitHub release with generated
+# notes and the tarball attached.
 # So a release is cut by merging a version bump; any other push is a no-op.
 on:
   push:
@@ -61,7 +62,7 @@ jobs:
       # npm goes first: if it fails there is no tag yet, so a re-run retries.
       # If a later step fails instead, the re-run sees the version on npm and
       # skips straight to the GitHub release.
-      - name: Publish to npm
+      - name: Stage on npm
         if: steps.version.outputs.release == 'true'
         env:
           NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
@@ -77,7 +78,10 @@ jobs:
           if [ "$(npm view "$NAME@$VERSION" version 2>/dev/null)" = "$VERSION" ]; then
             echo "$NAME@$VERSION is already on npm; skipping."
           else
-            npm publish "$TARBALL" --access public --tag "$DIST_TAG"
+            # Stage, not publish: staging needs no 2FA, so any token with write
+            # access works. A maintainer then approves the version on npmjs.com
+            # (Staged Packages tab), which is what makes it installable.
+            npx -y npm@^12 stage publish "$TARBALL" --access public --tag "$DIST_TAG"
           fi
       - name: Tag and publish the GitHub release
         if: steps.version.outputs.release == 'true'
