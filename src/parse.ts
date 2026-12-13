@@ -224,20 +224,33 @@ export function parseSpec(doc: unknown, options: ParseOptions = {}): ApiModel {
     return { nullable, node: variants.length === 1 ? variants[0] : { kind: 'union', variants } };
   };
 
+  /** The spec's example for a value (`example`, the first of `examples`, or `default`), if it passes `valid`. */
+  const exampleOf = <T>(raw: Raw, valid: (value: unknown) => value is T): { example?: T } => {
+    const candidates = [raw.example, ...(Array.isArray(raw.examples) ? raw.examples.slice(0, 1) : []), raw.default];
+    const found = candidates.find(valid);
+    return found === undefined ? {} : { example: found };
+  };
+
   const byType = (type: string, raw: Raw, stack: string[]): SchemaNode => {
     switch (type) {
-      case 'string':
+      case 'string': {
         if (raw.format === 'binary' || raw.contentMediaType === 'application/octet-stream') return { kind: 'binary' };
-        return typeof raw.format === 'string' ? { kind: 'string', format: raw.format } : { kind: 'string' };
+        const example = exampleOf(raw, (value): value is string => typeof value === 'string');
+        return typeof raw.format === 'string' ? { kind: 'string', format: raw.format, ...example } : { kind: 'string', ...example };
+      }
       case 'integer':
       case 'number': {
         const integer = type === 'integer';
+        const example = exampleOf(
+          raw,
+          (value): value is number => typeof value === 'number' && Number.isFinite(value) && (!integer || Number.isInteger(value)),
+        );
         return typeof raw.format === 'string'
-          ? { kind: 'number', integer, format: raw.format }
-          : { kind: 'number', integer };
+          ? { kind: 'number', integer, format: raw.format, ...example }
+          : { kind: 'number', integer, ...example };
       }
       case 'boolean':
-        return { kind: 'boolean' };
+        return { kind: 'boolean', ...exampleOf(raw, (value): value is boolean => typeof value === 'boolean') };
       case 'array': {
         const items = raw.items ?? (Array.isArray(raw.prefixItems) ? { anyOf: raw.prefixItems } : true);
         return { kind: 'array', items: toSchema(items, stack) };

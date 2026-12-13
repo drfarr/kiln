@@ -43,11 +43,59 @@ const CUT = Symbol('cut');
 const FORMATS: Record<string, string> = {
   'date-time': '2024-01-01T00:00:00Z',
   date: '2024-01-01',
+  time: '12:00:00Z',
+  duration: 'P1D',
   email: 'user@example.com',
   uuid: '00000000-0000-4000-8000-000000000000',
   uri: 'https://example.com',
   url: 'https://example.com',
+  hostname: 'example.com',
+  ipv4: '192.0.2.1',
+  ipv6: '2001:db8::1',
+  byte: 'c3RyaW5n',
 };
+
+/** What a string property is likely to hold, judged by the last word of its name. First match wins. */
+const NAMES: Array<[words: string, value: string]> = [
+  ['email', 'user@example.com'],
+  ['(?:avatar|image|photo|picture|logo|icon|thumbnail)(?:_url|_uri|_link)?', 'https://example.com/image.png'],
+  ['url|uri|href|link|website|homepage', 'https://example.com'],
+  ['at|timestamp|datetime', '2024-01-01T00:00:00Z'],
+  ['date|on|birthday|dob', '2024-01-01'],
+  ['id', '1'],
+  ['first_name|given_name|firstname', 'Jane'],
+  ['last_name|family_name|surname|lastname', 'Doe'],
+  ['full_name|display_name|fullname', 'Jane Doe'],
+  ['username|login|handle', 'janedoe'],
+  ['phone|mobile|tel|telephone', '+1 555 0100'],
+  ['street|address|address_line1|line1', '1 Example Street'],
+  ['city|town', 'London'],
+  ['postcode|postal_code|zip|zip_code', 'SW1A 1AA'],
+  ['country_code', 'GB'],
+  ['country', 'United Kingdom'],
+  ['currency|currency_code', 'USD'],
+  ['locale|language|lang', 'en'],
+  ['timezone|time_zone|tz', 'Europe/London'],
+  ['color|colour', '#336699'],
+  ['ip|ip_address', '192.0.2.1'],
+  ['domain|host|hostname', 'example.com'],
+  ['slug', 'example-slug'],
+  ['version', '1.0.0'],
+  ['filename|file_name', 'example.txt'],
+  ['content_type|mime_type|media_type', 'application/json'],
+];
+const NAME_RULES = NAMES.map(([words, value]) => [new RegExp(`(^|_)(${words})s?$`), value] as const);
+const named = new Map<string, string>();
+
+/** A value for a string with no example and no known format: a guess from the property name, or the name itself. */
+function byName(hint: string): string {
+  const cached = named.get(hint);
+  if (cached !== undefined) return cached;
+  const key = hint.replace(/([a-z0-9])([A-Z])/g, '$1_$2').toLowerCase().replace(/[^a-z0-9]+/g, '_');
+  const value = NAME_RULES.find(([rule]) => rule.test(key))?.[1] ?? hint;
+  named.set(hint, value);
+  return value;
+}
 /** Past this many values, optional properties and array items are left out, to keep huge schemas usable. */
 const BUDGET = 5000;
 
@@ -73,11 +121,11 @@ export function example(node: DriftNode, schemas: Record<string, DriftNode>): un
       case 'null':
         return null;
       case 'boolean':
-        return true;
+        return current.e ?? true;
       case 'number':
-        return 1;
+        return current.e ?? 1;
       case 'string':
-        return FORMATS[current.f ?? ''] ?? hint;
+        return current.e ?? FORMATS[current.f ?? ''] ?? byName(hint);
       case 'enum':
         return current.v[0] ?? null;
       case 'array': {

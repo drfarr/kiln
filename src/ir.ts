@@ -30,9 +30,11 @@ export interface Discriminator {
 
 export type SchemaNode = Meta &
   (
-    | { kind: 'unknown' | 'never' | 'null' | 'boolean' | 'binary' }
-    | { kind: 'string'; format?: string }
-    | { kind: 'number'; integer: boolean; format?: string }
+    | { kind: 'unknown' | 'never' | 'null' | 'binary' }
+    // `example` is the spec's own example or default, kept only when it is a valid value of the type.
+    | { kind: 'boolean'; example?: boolean }
+    | { kind: 'string'; format?: string; example?: string }
+    | { kind: 'number'; integer: boolean; format?: string; example?: number }
     | { kind: 'literal'; value: Literal }
     | { kind: 'enum'; values: Literal[] }
     | { kind: 'array'; items: SchemaNode }

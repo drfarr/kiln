@@ -60,9 +60,10 @@ export async function generate(config: Config, options: GenerateOptions = {}): P
   const output = resolve(cwd, config.output);
   const model = parseSpec(await loadSpec(config.input, cwd), config.transform);
 
-  const context = createContext(model, config.importExtension ?? '');
+  const plugins = config.plugins ?? [types(), client(), drift()];
+  const context = createContext(model, config.importExtension ?? '', plugins.map((plugin) => plugin.name));
   const files = new Map<string, string>();
-  for (const plugin of config.plugins ?? [types(), client(), drift()]) {
+  for (const plugin of plugins) {
     for (const file of await plugin.generate(context)) {
       const path = normalize(file.path).replace(/\\/g, '/');
       if (isAbsolute(path) || path.startsWith('..')) {

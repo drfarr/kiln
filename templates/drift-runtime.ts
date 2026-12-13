@@ -5,9 +5,11 @@
 import { configure } from './runtime.ts';
 
 export type DriftNode = { n?: 1 } & (
-  | { t: 'any' | 'null' | 'boolean' }
-  | { t: 'string'; f?: string }
-  | { t: 'number'; int?: 1 }
+  | { t: 'any' | 'null' }
+  // `f` (format) and `e` (the spec's example) are only present when mocks are generated.
+  | { t: 'boolean'; e?: boolean }
+  | { t: 'string'; f?: string; e?: string }
+  | { t: 'number'; int?: 1; e?: number }
   | { t: 'enum'; v: Array<string | number | boolean | null> }
   | { t: 'array'; items: DriftNode }
   | { t: 'object'; props: Record<string, DriftNode>; req: string[]; extra: boolean }
