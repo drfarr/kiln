@@ -1,0 +1,31 @@
+openapi: 3.0.3
+info: { title: Realistic, version: 1.0.0 }
+paths:
+  /user:
+    get:
+      operationId: getUser
+      responses:
+        '200':
+          description: A user.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/User' }
+components:
+  schemas:
+    User:
+      type: object
+      required: [id, email, nickname, age, score, active, created_at, avatarUrl, first_name, phones, ip, plan, notes]
+      properties:
+        id: { type: string }
+        email: { type: string }
+        nickname: { type: string, example: Dan }
+        age: { type: integer, example: 34 }
+        score: { type: integer, example: 1.5 }
+        active: { type: boolean, example: false }
+        created_at: { type: string }
+        avatarUrl: { type: string }
+        first_name: { type: string }
+        phones: { type: array, items: { type: string } }
+        ip: { type: string, format: ipv4 }
+        plan: { type: string, default: free }
+        notes: { type: string }

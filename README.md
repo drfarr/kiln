@@ -110,6 +110,8 @@ Schemas with read-only or write-only properties also get a request form, for val
 
 A mock `fetch` that answers every operation with example data built from the spec. No service worker, no dependencies.
 
+Values are realistic: a string uses the spec's `example` or `default`, then its `format`, then its property name, so `email` is `user@example.com` and `created_at` is a timestamp. Numbers and booleans use the spec's example too.
+
 ```ts
 import { configure } from './api';
 import { mockFetch } from './api/mocks';
