@@ -1,0 +1,29 @@
+openapi: 3.0.3
+info: { title: Cycle, version: 1.0.0 }
+paths:
+  /decision:
+    get:
+      operationId: getDecision
+      responses:
+        '200':
+          description: A decision that can contain further decisions.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Decision' }
+components:
+  schemas:
+    Decision:
+      type: object
+      required: [type]
+      properties:
+        type: { type: string }
+        union:
+          type: array
+          items: { $ref: '#/components/schemas/NamedDecision' }
+        fallback: { $ref: '#/components/schemas/NamedDecision' }
+    NamedDecision:
+      type: object
+      required: [name, decision]
+      properties:
+        name: { type: string }
+        decision: { $ref: '#/components/schemas/Decision' }

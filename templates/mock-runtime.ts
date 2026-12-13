@@ -92,7 +92,9 @@ export function example(node: DriftNode, schemas: Record<string, DriftNode>): un
           if (!required && spent > BUDGET) continue;
           const value = build(prop, stack, key);
           if (value !== CUT) out[key] = value;
-          else if (required) out[key] = null;
+          // A required property cannot be left out, so the whole object is cut instead:
+          // the nearest optional property or array above it then goes without.
+          else if (required) return CUT;
         }
         return out;
       }
