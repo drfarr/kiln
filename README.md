@@ -1,3 +1,7 @@
+<p align="center">
+  <img src=".github/logo.png" alt="kiln logo: a smiling brick kiln" width="180">
+</p>
+
 # kiln
 
 [![npm](https://img.shields.io/npm/v/@dan.farr/kiln)](https://www.npmjs.com/package/@dan.farr/kiln)
