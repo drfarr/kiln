@@ -1,0 +1,65 @@
+openapi: 3.0.3
+info: { title: Pages, version: 1.0.0 }
+paths:
+  /owners:
+    get:
+      operationId: listOwners
+      parameters:
+        - { name: page, in: query, schema: { type: integer } }
+      responses:
+        '200':
+          description: Owners.
+          content:
+            application/json:
+              schema: { type: array, items: { $ref: '#/components/schemas/Named' } }
+  /visits:
+    get:
+      operationId: listVisits
+      parameters:
+        - { name: cursor, in: query, schema: { type: string } }
+      responses:
+        '200':
+          description: Visits.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items: { type: array, items: { $ref: '#/components/schemas/Named' } }
+                  next_cursor: { type: string, nullable: true }
+  /people:
+    get:
+      operationId: listPeople
+      parameters:
+        - { name: after, in: query, schema: { type: integer } }
+        - { name: limit, in: query, schema: { type: integer } }
+      responses:
+        '200':
+          description: People.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data, next_after]
+                properties:
+                  data: { type: array, items: { $ref: '#/components/schemas/Named' } }
+                  next_after: { type: integer, nullable: true }
+  /named/{id}:
+    get:
+      operationId: getNamed
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: integer } }
+      responses:
+        '200':
+          description: One.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Named' }
+components:
+  schemas:
+    Named:
+      type: object
+      required: [id]
+      properties:
+        id: { type: integer }

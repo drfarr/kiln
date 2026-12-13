@@ -16,7 +16,7 @@ Generate a typed TypeScript client from your OpenAPI spec, and know the moment t
 - Reads OpenAPI 3.0, 3.1 and Swagger 2.0, including multi-file specs.
 - One standalone, tree-shakeable function per operation, with every documented status typed.
 - A fetch runtime of 2.0 kB gzipped, with no dependencies.
-- Optional generators for TanStack Query v5, Zod schemas and a mock `fetch`.
+- Optional generators for TanStack Query v5, pagination iterators, Zod schemas and a mock `fetch`.
 - Deterministic output in a fixed number of files, however large the spec.
 - A `--check` mode and a spec diff command for CI.
 - A plugin API for generating anything else from the parsed spec.
@@ -69,7 +69,7 @@ Changes are judged from the caller's side, so direction matters: a new enum valu
 
 ## Generators
 
-`types`, `client` and `drift` run by default. Add the others with `--plugins types,client,drift,query,zod,mocks` or in the config.
+`types`, `client` and `drift` run by default. Add the others with `--plugins types,client,drift,query,pages,zod,mocks` or in the config.
 
 ### drift: is the API still what the spec says?
 
@@ -96,7 +96,20 @@ const owners = useInfiniteQuery(listOwnersInfiniteQuery());
 const create = useMutation(createPetMutation());
 ```
 
-Infinite queries are generated wherever the pagination style is recognisable from the spec: a `page` or `offset` parameter with a list response, a cursor parameter with a `next_cursor`-style field, or Stripe's `starting_after` with `has_more`. On GitHub that is 169 operations, on Stripe 124.
+Infinite queries are generated wherever the pagination style is recognisable from the spec: a `page` or `offset` parameter with a list response, a string or numeric cursor parameter with a `next_cursor`-style field, or Stripe's `starting_after` with `has_more`. On GitHub that is 169 operations, on Stripe 124.
+
+### pages: every page, or every item, in a loop
+
+For each operation with a recognisable pagination style (the same ones as above), an async iterator over its pages and one over its items. No dependencies.
+
+```ts
+import { listOwnersItems, listOwnersPages } from './api/pages';
+
+for await (const owner of listOwnersItems()) console.log(owner.name);
+for await (const page of listOwnersPages({ query: { limit: 50 } })) console.log(page.length);
+```
+
+A walk starts from the page or cursor in `args.query` when you pass one, keeps your other query parameters on every request, and throws `ApiError` on an error response.
 
 ### zod
 
@@ -170,6 +183,7 @@ A fixed number of files, however large the spec:
 | `runtime.ts` | client | The fetch wrapper: 2.0 kB gzipped, no dependencies. |
 | `drift.ts`, `drift-runtime.ts` | drift | Drift detection. Not imported by the client, so it stays out of production bundles. |
 | `queries.ts` | query | Query, infinite-query and mutation options. |
+| `pages.ts` | pages | Async iterators over the pages and items of paginated operations. |
 | `zod.ts` | zod | One Zod schema per API schema. |
 | `mocks.ts`, `mock-runtime.ts` | mocks | The mock `fetch`. Reuses the drift schema table, so it adds little. |
 | `kiln.snapshot.json` | always | The parsed API. Commit it: the next run diffs against it. |

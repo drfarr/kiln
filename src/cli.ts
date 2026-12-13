@@ -10,12 +10,13 @@ import type { Plugin } from './plugin.ts';
 import { client } from './plugins/client.ts';
 import { drift } from './plugins/drift.ts';
 import { mocks } from './plugins/mocks.ts';
+import { pages } from './plugins/pages.ts';
 import { query } from './plugins/query.ts';
 import { types } from './plugins/types.ts';
 import { zod } from './plugins/zod.ts';
 import { brokenOperations, formatChanges } from './report.ts';
 
-const BUILT_IN: Record<string, () => Plugin> = { types, client, drift, query, zod, mocks };
+const BUILT_IN: Record<string, () => Plugin> = { types, client, drift, query, pages, zod, mocks };
 
 const HELP = `kiln: OpenAPI to TypeScript, with a changelog of what each spec change breaks.
 
@@ -29,7 +30,7 @@ generate
   and where your code calls anything that broke.
   --check      Write nothing; exit 1 if the output is out of date. For CI.
   --plugins    Comma-separated generators. Default: types,client,drift.
-               Also available: query (TanStack Query), zod, mocks.
+               Also available: query (TanStack Query), pages, zod, mocks.
   --src <dir>  Where to look for call sites. Default: the current directory.
                With TypeScript installed, usages are found by symbol, not by text.
 

@@ -1,6 +1,6 @@
 {
   "name": "@dan.farr/kiln",
-  "version": "0.1.8",
+  "version": "0.1.9",
   "description": "OpenAPI to TypeScript client generator that reports what a spec change breaks in your code and detects when the live API drifts from the spec.",
   "type": "module",
   "license": "MIT",
