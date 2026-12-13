@@ -53,3 +53,16 @@ test('the mock fetch answers an operation at / under a base path', async () => {
   assert.deepEqual((await api.listItems(options)).data, ['string']);
   assert.equal((await api.getRoot({ fetch: mock.mockFetch(), baseUrl: 'http://mock.test' })).data.name, 'name');
 });
+
+test('with a base URL, the mock fetch answers 404 for a path the spec does not have', async () => {
+  for (const baseUrl of ['http://mock.test/api', 'http://mock.test/api/', 'http://mock.test']) {
+    const fetch = mock.mockFetch({}, { baseUrl });
+    const options = { fetch, baseUrl };
+    assert.equal((await api.getRoot(options)).data.name, 'name');
+    assert.deepEqual((await api.listItems(options)).data, ['string']);
+    const base = baseUrl.replace(/\/$/, '');
+    assert.equal((await fetch(`${base}/unknown`)).status, 404);
+    assert.equal((await fetch(`${base}/other/items`)).status, 404);
+  }
+  assert.equal((await mock.mockFetch({}, { baseUrl: 'http://mock.test/api' })('http://mock.test/v2')).status, 404);
+});

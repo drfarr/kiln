@@ -118,6 +118,13 @@ configure({ fetch: mockFetch() });
 configure({ fetch: mockFetch({ getPet: ({ params }) => ({ status: 404, body: { title: `No pet ${params.petId}` } }) }) });
 ```
 
+Pass the client's base URL as the second argument and the mock matches only under it, so a path the spec does not have answers 404:
+
+```ts
+const baseUrl = 'https://api.example.com/v1';
+configure({ baseUrl, fetch: mockFetch({}, { baseUrl }) });
+```
+
 ## Commands
 
 | Command | What it does |
