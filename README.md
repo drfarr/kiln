@@ -1,6 +1,6 @@
 # kiln
 
-[![npm](https://img.shields.io/npm/v/@dan-farr/kiln)](https://www.npmjs.com/package/@dan-farr/kiln)
+[![npm](https://img.shields.io/npm/v/@dan.farr/kiln)](https://www.npmjs.com/package/@dan.farr/kiln)
 
 Generate a typed TypeScript client from your OpenAPI spec, and know the moment the API changes underneath you.
 
@@ -20,14 +20,14 @@ Generate a typed TypeScript client from your OpenAPI spec, and know the moment t
 ## Quick start
 
 ```bash
-npm install --save-dev @dan-farr/kiln
+npm install --save-dev @dan.farr/kiln
 ```
 
 ```bash
 npx kiln generate --input openapi.yaml --output src/api
 ```
 
-Needs Node 22.18 or later. The package is `@dan-farr/kiln`; the command it installs is `kiln`.
+Needs Node 22.18 or later. The package is `@dan.farr/kiln`; the command it installs is `kiln`.
 
 Then call the API with the generated functions:
 
@@ -131,7 +131,7 @@ configure({ fetch: mockFetch({ getPet: ({ params }) => ({ status: 404, body: { t
 `kiln.config.ts` (optional; `--input` and `--output` are enough):
 
 ```ts
-import { client, defineConfig, drift, query, types, zod } from '@dan-farr/kiln';
+import { client, defineConfig, drift, query, types, zod } from '@dan.farr/kiln';
 
 export default defineConfig({
   input: './openapi.yaml',
@@ -180,7 +180,7 @@ Output is deterministic: no timestamps, sorted, and reordering the spec changes 
 A plugin is a function from the parsed model to files:
 
 ```ts
-import type { Plugin } from '@dan-farr/kiln';
+import type { Plugin } from '@dan.farr/kiln';
 
 export const routes = (): Plugin => ({
   name: 'routes',
