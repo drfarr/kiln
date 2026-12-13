@@ -29,6 +29,14 @@ export interface MockReply {
   headers?: Record<string, string>;
 }
 
+export interface MockOptions {
+  /**
+   * The base URL the client is configured with. When set, a request matches only
+   * under this base path, so a path the spec does not have answers 404.
+   */
+  baseUrl?: string;
+}
+
 export type MockHandler = (request: MockRequest) => MockReply | void | Promise<MockReply | void>;
 
 const CUT = Symbol('cut');
@@ -142,21 +150,26 @@ export function createMockFetch(
   manifest: Manifest,
   routes: MockRoute[],
   overrides: Record<string, MockHandler | undefined> = {},
+  options: MockOptions = {},
 ): typeof fetch {
+  const escape = (text: string) => text.replace(/[.*+?^$()|[\]\\]/g, '\\$&');
+  const base = options.baseUrl === undefined ? undefined : escape(new URL(options.baseUrl, 'http://mock.local').pathname.replace(/\/$/, ''));
   const table = routes
     .map((route) => {
       const names: string[] = [];
       const pattern = route.path
         .split(/(\{[^}]+\})/)
         .map((part) => {
-          if (!part.startsWith('{')) return part.replace(/[.*+?^$()|[\]\\]/g, '\\$&');
+          if (!part.startsWith('{')) return escape(part);
           names.push(part.slice(1, -1));
           return '([^/]+)';
         })
         .join('');
-      // An operation at "/" is requested as the base URL itself, and the mock does
-      // not know where the base path ends, so it matches any path and is tried last.
+      // An operation at "/" is requested as the base URL itself.
       const isRoot = route.path === '/';
+      if (base !== undefined) return { route, names, isRoot, regex: new RegExp(`^${base}${isRoot ? '' : pattern}/?$`) };
+      // Without a base URL the mock does not know where the base path ends,
+      // so an operation at "/" matches any path and is tried last.
       return { route, names, isRoot, regex: isRoot ? /^/ : new RegExp(`${pattern}/?$`) };
     })
     // Literal paths win over parameterised ones: /pets/mine before /pets/{id}.

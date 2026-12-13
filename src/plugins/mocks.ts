@@ -21,14 +21,15 @@ export function mocks(): Plugin {
       const ids = model.operations.map((op) => `'${op.id}'`);
       const content =
         `import { manifest } from '${importPath('drift')}';\n` +
-        `import { createMockFetch, example, type MockHandler, type MockRoute } from '${importPath('mock-runtime')}';\n\n` +
-        `export type { MockHandler, MockReply, MockRequest } from '${importPath('mock-runtime')}';\n\n` +
+        `import { createMockFetch, example, type MockHandler, type MockOptions, type MockRoute } from '${importPath('mock-runtime')}';\n\n` +
+        `export type { MockHandler, MockOptions, MockReply, MockRequest } from '${importPath('mock-runtime')}';\n\n` +
         `export type OperationId =\n  | ${ids.length ? ids.join('\n  | ') : 'never'};\n\n` +
         `export const routes: MockRoute[] = JSON.parse(\n  ${JSON.stringify(JSON.stringify(routes))},\n);\n\n` +
         `/**\n * A \`fetch\` that answers from the spec: \`configure({ fetch: mockFetch() })\`.\n` +
-        ` * Pass handlers to change single operations: \`mockFetch({ getPet: () => ({ status: 404 }) })\`.\n */\n` +
-        `export function mockFetch(overrides: Partial<Record<OperationId, MockHandler>> = {}): typeof fetch {\n` +
-        `  return createMockFetch(manifest, routes, overrides);\n}\n\n` +
+        ` * Pass handlers to change single operations: \`mockFetch({ getPet: () => ({ status: 404 }) })\`.\n` +
+        ` * Pass the client's base URL to answer 404 outside it: \`mockFetch({}, { baseUrl })\`.\n */\n` +
+        `export function mockFetch(overrides: Partial<Record<OperationId, MockHandler>> = {}, options: MockOptions = {}): typeof fetch {\n` +
+        `  return createMockFetch(manifest, routes, overrides, options);\n}\n\n` +
         `/** The example body an operation answers with by default. */\n` +
         `export function mockData(id: OperationId): unknown {\n` +
         `  const found = routes.find((candidate) => candidate.id === id);\n` +
