@@ -399,6 +399,9 @@ export function parseSpec(doc: unknown, options: ParseOptions = {}): ApiModel {
     }
 
     if (Array.isArray(raw.enum)) {
+      if (!raw.enum.length) {
+        return withMeta({ kind: 'never' }, raw, false);
+      }
       if (raw.enum.includes(null)) {
         nullable = true;
       }
@@ -408,16 +411,20 @@ export function parseSpec(doc: unknown, options: ParseOptions = {}): ApiModel {
       return done(values.length ? { kind: 'enum', values } : { kind: 'null' });
     }
 
-    const alternatives = raw.oneOf ?? raw.anyOf;
-    if (Array.isArray(raw.allOf) || Array.isArray(alternatives)) {
+    const groups = [raw.oneOf, raw.anyOf].filter(Array.isArray);
+    if (Array.isArray(raw.allOf) || groups.length) {
       const parts: SchemaNode[] = [];
       if (Array.isArray(raw.allOf)) {
         parts.push(...mergeAllOf(raw, stack));
       } else if (hasShape(raw)) {
         parts.push(objectOf(raw, stack).node);
       }
-      if (Array.isArray(alternatives)) {
+      for (const alternatives of groups) {
         const union = unionOf(raw, alternatives, stack);
+        if (groups.length > 1 && union.nullable) {
+          parts.push(union.node ? { ...union.node, nullable: true } : { kind: 'null' });
+          continue;
+        }
         if (union.nullable) {
           nullable = true;
         }

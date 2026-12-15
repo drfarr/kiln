@@ -31,6 +31,21 @@ test('3.0 nullable, nullable refs through allOf, and string maps', () => {
   assert.match(base, /meta\?: Record<string, string>;/);
 });
 
+test('oneOf and anyOf constrain the same value, including null alternatives', () => {
+  const model = minimal({
+    Both: { oneOf: [{ type: 'string' }, { type: 'number' }], anyOf: [{ const: 'x' }, { const: 1 }] },
+    Restricted: { oneOf: [{ type: 'string' }, { type: 'null' }], anyOf: [{ const: 'x' }] },
+  });
+  assert.equal(typeOf(model, 'Both'), '(string | number) & ("x" | 1)');
+  assert.equal(typeOf(model, 'Restricted'), '(string | null) & "x"');
+});
+
+test('an empty enum allows no values, unlike a null-only enum', () => {
+  const model = minimal({ Empty: { enum: [] }, NullOnly: { enum: [null] } });
+  assert.equal(typeOf(model, 'Empty'), 'never');
+  assert.equal(typeOf(model, 'NullOnly'), 'null');
+});
+
 test('recursive schemas stay references', () => {
   assert.equal(typeOf(petshop, 'TreeNode'), '{\n  value: string;\n  children?: Array<TreeNode>;\n}');
 });
